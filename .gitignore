@@ -59,3 +59,22 @@ stu-charge-watch/
 campus-pile-kit/private/
 # 快照 Worker 的注入部署副本（含真号，由 gen_snapshot_partitions.py --inject 生成）
 campus-pile-kit/snapshot-worker/.deploy/
+
+# ⚠️ 上面那条只挡目录，这个文件在目录**外**，必须单独挡：
+#    注入部署中途备份出来的 wrangler.toml，含真 account_id 与 database_id。
+campus-pile-kit/snapshot-worker/.deploy-wrangler.real.toml
+
+# ── 一次性探测 / 验收材料：只留本地 ──
+# _poi_*.html、_verify_*.html 是桩位落点核对的临时页面，_probe_*.mjs 是单次探针脚本
+campus-pile-kit/_poi_*.html
+campus-pile-kit/_verify_*.html
+campus-pile-kit/snapshot-worker/_probe_*.mjs
+# 打包 / 改版前的文件副本（make_cloudflare.py 已把它们挡在产物外，仓库侧也一并挡）
+campus-pile-kit/**/*.bak
+campus-pile-kit/**/*.bak-*
+
+# ── 本地构建产物与第三方克隆 ──
+out/
+wb-app-*/
+wxsign-main/
+suixingai-extension-main/

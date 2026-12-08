@@ -569,17 +569,24 @@ export default {
       const cron = event.cron || '';
       /* v2.99 主时钟：线上 wrangler.toml 只留一条 `* * * * *`，
          每分钟一次调用，按「分钟 % 槽位数」取分区组；
-         v3.33 起槽位数由 AREA_CRON_MINUTES.length 决定（5 → 7），统计在 :04/:25/:46 跑。
+         v3.33 起槽位数由 AREA_CRON_MINUTES.length 决定（5 → 7 → 8），统计在 :04/:28/:52 跑。
          旧的 `N-59/5` 和 `9,29,49` 表达式仍兼容（selftest / 灰度部署在用）。 */
       const plannedSec = Number.isFinite(event.scheduledTime)
         ? Math.floor(event.scheduledTime / 1000) : ts;
       const minute = new Date(plannedSec * 1000).getUTCMinutes();
       const mainClock = MAIN_CRON_RE.test(cron);
 
-      /* 每小时统计：只读快照，不打上游（全量 109 台会超单次子请求上限，
-         而且统计和刷新耦合在一起后，一处慢就两处都慢）。
-         主时钟下统计这三分钟直接跑统计、跳过第 4 槽的分区组 —— 见 config.mjs。 */
-      if (STATS_CRON_RE.test(cron) || (mainClock && STATS_CRON_MINUTES.includes(minute))) {
+      /* 每小时统计：只读快照，不打上游（全量 109 台会超单次子请求上限）。
+         🔴 v3.42 修复：主时钟统计分钟 :04/:28/:52（都 %8===4，正好落在第 5 槽
+         w5/park）原来这里统计完就 `return`，把这一槽的分区刷新整跳扔掉 ——
+         靠 catchup 补，但补跑要抢全站锁 + 120s 宽限，实测常补不回来，w5/park
+         一小时只刷 5 次、最长 18 分钟不更新。现在**统计完不再 return**，让主
+         时钟 fall-through 去跑下面那一槽的分区（w5/park 是最轻的槽，15 台/2 批，
+         统计读快照 + 分区刷新揉在同一分钟，CPU/子请求仍在预算内）。
+         旧格式统计 cron（`N,M,K * * * *`）没有「槽」语义，仍在这里 return。 */
+      const statsMinute = STATS_CRON_RE.test(cron)
+        || (mainClock && STATS_CRON_MINUTES.includes(minute));
+      if (statsMinute) {
         const r = await appendStats({ bucket, areas: PARTITIONS.areas, now });
         console.log(
           `[snap] stats h=${r.point.h} all=${r.point.all} kept=${r.kept} gaps=${r.gaps} dropped=${r.dropped}`,
@@ -599,7 +606,8 @@ export default {
             console.error(`[snap] purgeLocks 失败：${String((err && err.message) || err)}`);
           }
         }
-        return;
+        /* 主时钟下继续跑这一槽的分区；旧统计 cron 到此为止。 */
+        if (!mainClock) return;
       }
 
       const m = AREA_CRON_RE.exec(cron);

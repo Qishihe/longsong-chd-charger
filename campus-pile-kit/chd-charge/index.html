@@ -170,6 +170,9 @@
   /* 致谢段落放进卡片里：上下内边距跟 .set-row 对齐，右边不留箭头所以右侧只留 14 */
   .about-para{padding:13px 14px}
   .about-para .note{margin:0 0 8px; font-size:12.5px; line-height:1.65}
+  /* v3.48：致谢里的名字要一眼看得出来 —— 段落整体是 --hint 灰，只靠浏览器默认 bold
+     在 12.5px 下几乎看不出粗细差别，这里加深到正文色并提到 700。 */
+  .about-para .note b{color:var(--text); font-weight:700}
   .about-para .note:last-child{margin-bottom:0}
   /* 分享本站（v3.04）—— 从「关于」里拆出来的独立弹窗。
      二维码必须是黑码点 + 白底：反色的码相机承不了（实测扫不出来），
@@ -566,6 +569,9 @@
   .stat-stack{display:flex; flex-direction:column; align-items:center; gap:2px}
   .stat .stat-time{font-size:20px; letter-spacing:0; font-variant-numeric:tabular-nums; line-height:1.1}
   .stat--time .stat-cap{font-size:10.5px; color:var(--hint); line-height:1.2}
+  /* v3.42：快照偏旧态——只换 stat-cap 文字+颜色，不新增元素、不进文档流、零 CLS。
+     常挂状态用卡片标记，不用 #banner（显隐各推 56px，两个 CLS）。 */
+  .stat--time.stale .stat-cap{color:var(--warn,#c0392b); font-weight:600}
   /* ⑤ 2026-10-21 产品方：进度条换成「空闲插座」卡的滚动统计 ——
      查询中这张卡是**灰色**，查询结束变**淡绿色**；
      卡里多一行小字副标「共统计 有效/（有效+无效）插座」。
@@ -760,17 +766,23 @@
   .view-opt{display:flex; gap:9px; align-items:flex-start; margin-top:12px;
     font-size:13.5px; line-height:1.55; cursor:pointer}
   .view-opt input{margin-top:2px}
-  /* 扫码采设备号（v2.69）：取景框是个固定高的黑框，html5-qrcode 会往
-     #scan-reader 里塞 video + canvas + 取景遮罩，video 必须 object-fit:cover
-     才不会在竖屏上被拉变形。
-     🔴 v2.70：hud / hint **必须**放在 #scan-reader 外面（.scan-stage 里）——
-        html5-qrcode 的 start() 成功后会把容器整个清空，放在里面会被一起抹掉。
-     定位靠 .scan-stage，取景黑框自己不再 position:relative。 */
-  .scan-stage{position:relative; margin-top:12px; height:264px}
-  .scan-reader{height:100%;
-    border-radius:14px; overflow:hidden; background:#101418}
+  /* 扫码采设备号（v2.69；v3.44 起自己管解码）。
+     🔴 为什么踢掉 html5-qrcode：它的解码画布尺寸**就等于取景框的显示尺寸**
+     （390px 手机上约 366 宽），把 1280 宽的画面降采样 3.5 倍，21 模块的二维码
+     只剩 3~6 像素/模块，ZXing 正好卡在临界点上 —— 真机表现就是「有画面、
+     怎么都对不出来」。库没有换画布的入口，所以改成自己 getUserMedia 起流、
+     自己抓帧按摄像头原生分辨率解码（见 scanTick）。
+     取景框也自己画：.scan-frame 用超大外阴影做出「框外压暗」，靠 .scan-stage
+     的 overflow:hidden 裁住；hud / hint / 闪光灯仍挂在外层，z-index 压在上面。 */
+  .scan-stage{position:relative; margin-top:12px; height:264px;
+    border-radius:14px; overflow:hidden}
+  .scan-reader{height:100%; background:#101418}
   .scan-reader video{width:100% !important; height:100% !important;
     object-fit:cover; display:block}
+  .scan-frame{position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+    width:64%; height:62%; z-index:2; pointer-events:none;
+    border:2px solid rgba(255,255,255,.75); border-radius:12px;
+    box-shadow:0 0 0 9999px rgba(8,12,16,.42)}
   .scan-hud{position:absolute; top:10px; left:50%; transform:translateX(-50%);
     z-index:3; padding:6px 14px; border-radius:999px; background:rgba(10,14,20,.72);
     color:#fff; font-size:13px; white-space:nowrap}
@@ -2138,7 +2150,7 @@
 
   <div class="stats" id="stats" hidden data-page-node-id="5x1j2QDohgutPLD0k1nbee">
     <div class="stat stat--free" id="stat-free" data-page-node-id="VF9BnkcoZS3CBHClACttK4"><div class="stat-line"><b class="free" id="s-free" data-page-node-id="8KiCFjRHb57uVEwYg4SeN0">–</b><span data-page-node-id="Mqk5tE3OM0RDro1qnSSyXt">空闲插座</span></div><small class="stat-sub" id="s-free-sub">共统计 –/（–）插座</small></div>
-    <div class="stat stat--time" data-page-node-id="EvSCvZrMYRFGd0cC9sewCg"><div class="stat-stack"><b id="s-time" class="stat-time" data-page-node-id="3wstmKTUeo1VMQ7z6XI5wN">–</b><span class="stat-cap" data-page-node-id="WWX2YKA9UKp2MCAXiyTkVE">更新时间</span></div></div>
+    <div class="stat stat--time" data-page-node-id="EvSCvZrMYRFGd0cC9sewCg"><div class="stat-stack"><b id="s-time" class="stat-time" data-page-node-id="3wstmKTUeo1VMQ7z6XI5wN">–</b><span class="stat-cap" id="stat-time-cap" data-page-node-id="WWX2YKA9UKp2MCAXiyTkVE">更新时间</span></div></div>
   </div>
 
   <!-- 🔴 2026-10-25 产品方：`#live-line`（全站实时空闲 N 口）整块下线，DOM 与 `.live-line` CSS 均已删除。
@@ -2201,7 +2213,7 @@
       <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open data-page-node-id="qq-group">1128669064</a></div>
     </div>
     <p class="foot-note" data-page-node-id="foot-disclaimer">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
-    <div id="app-ver" class="foot-ver">版本 v3.41</div>
+    <div id="app-ver" class="foot-ver">版本 v3.50</div>
   </footer>
 </div>
 
@@ -2248,6 +2260,8 @@
     <!-- v3.34：公路学院南 24 台。页签文案压到「公路南」3 字，390px 下才不会把后面几颗全推出去；
          完整名在卡片地址行与地图表头（渭水 · 公路学院南）。 -->
     <button class="map-tab" data-map="gonglunan" role="tab">公路南</button>
+    <!-- v3.44：鸿远1区 24 台，页签文案压到 4 字。 -->
+    <button class="map-tab" data-map="hongyuan1" role="tab">鸿远1区</button>
     <button class="map-tab" data-map="beimen" role="tab">北门</button>
     <button class="map-tab" data-map="chaohui" role="tab">朝晖</button>
     <!-- v2.72：本部北院的停车场。v3.00 前面补了一颗「校区全图」：
@@ -2262,15 +2276,23 @@
     <button class="map-tab" data-map="tushuguan" role="tab">图书馆</button>
     <button class="map-tab" data-map="w5" role="tab">5号公寓</button>
     <button class="map-tab" data-map="park" role="tab">停车场</button>
-    <!-- 小寨仍是 0 台，只有「校区全图」一颗（v2.78 起）。 -->
-    <button class="map-tab" data-map="xiaozhai" role="tab">校区全图</button>
+    <!-- v3.47：小寨校区 17 台接进来，从「只有一颗死框全图」升级成 4 颗
+         （全图 / 食堂北 / 食堂西北 / 南门北），与 MAP_ORDER 里那 4 个对象一一对应。 -->
+    <button class="map-tab" data-map="campus-xiaozhai" role="tab">校区全图</button>
+    <button class="map-tab" data-map="xzb" role="tab">食堂北</button>
+    <button class="map-tab" data-map="xza" role="tab">食堂西北</button>
+    <button class="map-tab" data-map="xzc" role="tab">南门北</button>
     <!-- v3.30 本部南院：校区全图 + 3 个场地，共 4 颗（与 MAP_ORDER 里那 4 个对象一一对应）。
          2026-11-22 v3.41：「3号楼南」「3号楼东」合并成一颗「3号楼东南」（12 台、S/E 两套编号）。
          ⚠️ 这排是手写 DOM，`MAP_ORDER` 里有对象却没有按钮 → 那个视图永远打不开；
             反过来有按钮没对象 → `switchMap()` 找不到图，点下去没反应。两处必须同改。 -->
     <button class="map-tab" data-map="campus-nanyuan" role="tab">校区全图</button>
     <button class="map-tab" data-map="n3se" role="tab">3号楼东南</button>
-    <button class="map-tab" data-map="n7" role="tab">7号楼东</button>
+    <button class="map-tab" data-map="n7" role="tab">二区7号楼</button>
+    <!-- v3.47：7号楼拆成二区/三区，14 台独立成三区（M-01~M-14）。 -->
+    <button class="map-tab" data-map="n7b" role="tab">三区7号楼</button>
+    <!-- v3.46：新增 9号楼 12 台，页签与 MAP_ORDER 的 n9 一一对应。 -->
+    <button class="map-tab" data-map="n9" role="tab">9号楼</button>
     <button class="map-tab" data-map="ndoor" role="tab">东门</button>
   </div>
   <!-- 2026-10-30 v2.46：这里原来有一条“空闲数 / 已满 / 离线 / 点分区圈放大”图例，已删。
@@ -2741,7 +2763,7 @@
       </button>
       <button class="skin-opt" type="button" data-campus="xiaozhai">
         <span class="opt-dot" aria-hidden="true">小</span>
-        <span class="skin-txt"><b>小寨校区</b><small>暂无充电桩</small></span>
+        <span class="skin-txt"><b>小寨校区</b><small>学生食堂北 / 西北、南门北，17 台</small></span>
       </button>
     </div>
   </div>
@@ -2843,10 +2865,12 @@
       <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
     <p class="note" style="margin-top:0">扫桩上的二维码提取编号。绿边＝已接入，琥珀边＝未接入。</p>
-    <!-- 🔴 hud / hint 不能放进 #scan-reader：库在 start() 成功后会把容器清空，
-         它们会被一起抹掉，随后 $('scan-hud') 是 null → 报「摄像头打不开」。 -->
+    <!-- 🔴 hud / hint / 闪光灯都不能放进 #scan-reader：早先 html5-qrcode 起流后会
+         把容器清空、把它们一起抹掉（v2.69 踩过）。v3.44 换成自管流后不会再清空，
+         但 z-index 与定位都依赖这层结构，别往里搬。 -->
     <div class="scan-stage">
       <div class="scan-reader" id="scan-reader"></div>
+      <div class="scan-frame" aria-hidden="true"></div>
       <div class="scan-hud" id="scan-hud" hidden>已扫 <b id="scan-count">0</b> 台</div>
       <!-- 闪光灯按钮同样不能进 #scan-reader（见上方注释），默认隐藏等能力检测 -->
       <button class="scan-torch" id="scan-torch" type="button" hidden
@@ -2854,7 +2878,7 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M9.4 1.4 3.9 9.1h3.1l-.9 5.5 5.9-7.8H8.7l.7-5.4Z"
           fill="currentColor" stroke="currentColor" stroke-width=".8" stroke-linejoin="round"/></svg>
       </button>
-      <div class="scan-hint">将二维码对准取景框，自动识别</div>
+      <div class="scan-hint">对准二维码即可，整幅画面都能扫</div>
     </div>
     <div class="scan-chips" id="scan-chips" hidden></div>
     <div class="row" style="margin-top:12px">
@@ -3116,7 +3140,8 @@
 
 <!-- 关于（v2.59）：开发者 + 致谢 &amp; 贡献名单，从首页副标题整体搬到这里
      （首页那条「by长歌 · 致谢 &amp; 贡献名单」已删）。入口 = 设置 › 关于本站。
-     ⚠️ 两个 GitHub 链接都**实测过**：`RinnMoe/my_chu` 200、`zhuangchuyuan86-bot/stu-charge-watch` 200。
+     ⚠️ 三个 GitHub 链接都**实测过**：`RinnMoe/my_chu` 200、`zhuangchuyuan86-bot/stu-charge-watch` 200、
+        本项目 `Qishihe/longsong-chd-charger` 200（v3.48 加在「开发者」卡里）。
         文案里「my_chu-」那个尾部 `-` 是列表符号粘连，不是仓库名的一部分（带 `-` 会 404）。
      ⚠️ 群号链接带 data-qq-open，复用页脚那套「唤起 QQ，失败就弹兜底」的逻辑，别另写一份。
      ⚠️ 版本号由脚本写进 #about-ver（来自 #app-ver），这里留空，别手写。 -->
@@ -3148,6 +3173,14 @@
         <span class="set-txt">反馈交流群</span>
         <a class="set-link" href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" data-qq-open>1128669064</a>
       </div>
+      <!-- v3.48：本项目自身也开源了，位置放「关于 › 开发者」，和上面邮箱/群并列 ——
+           比塞进底部致谢里好找，也不用再单开一节。仓库实测 200。
+           ⚠️ 这一行链接比邮箱/群长得多，默认 `.set-link{max-width:58%}` 会在
+           「longsong-chd-char|ger」处硬断行，所以单独放宽到 80% 并压到 12px，保证单行。 -->
+      <div class="set-row is-static">
+        <span class="set-txt">开源地址</span>
+        <a class="set-link" style="max-width:80%;font-size:12px" href="https://github.com/Qishihe/longsong-chd-charger" target="_blank" rel="noopener noreferrer">github.com/Qishihe/longsong-chd-charger</a>
+      </div>
       <!-- 诊断信息（v3.24）：页面出错时把环境 + 最近错误一键复制出来贴给开发者。
            为什么放在「关于 › 开发者」而不是设置主面板：普通访客用不到这一行，
            摆在主面板只是多一行噪音（这个原则和「违规排行榜只进管理员后台」一样）。
@@ -3167,9 +3200,9 @@
     <div class="set-card">
       <div class="about-para">
         <!-- v3.02：致谢按校区拆分 —— 原来四位（F. / ditto / W / 元气少女）都在渭水，
-             现在本部北院、雁塔各自有人跑现场，写清楚谁负责哪片比堆一串名字有用。
+             现在本部北院、雁塔、小寨各自有人跑现场，写清楚谁负责哪片比堆一串名字有用。
              名字里带点号的（霆.）放在句中而非句尾，否则会出现「霆.。」这种一眼别扭的标点。 -->
-        <p class="note">首先感谢参与数据采集、拍摄照片、核对桩位信息的各位同学：渭水校区 <b>F.、ditto、W、元气少女</b>、本部北院 <b>予澄</b>、雁塔校区 <b>霆.</b> 等同学，大家利用课余时间实地走访，为这个校园充电桩项目提供了宝贵的实地数据，让网站能够真实、准确地展示充电桩状态，帮助同学们避免跑空。</p>
+        <p class="note">首先感谢参与数据采集、拍摄照片、核对桩位信息的各位同学：渭水校区 <b>F.、ditto、W、元气少女</b>、本部北院 <b>予澄</b>、雁塔校区 <b>霆.</b>、小寨校区 <b>三一</b> 等同学，大家利用课余时间实地走访，为这个校园充电桩项目提供了宝贵的实地数据，让网站能够真实、准确地展示充电桩状态，帮助同学们避免跑空。</p>
         <p class="note">特别感谢 <b>予澄</b> 开发的采集设备编码功能，为各校区设备桩位信息的批量采集与整理提供了很大帮助。</p>
         <p class="note">特别感谢 <b>MyCHU</b> 开发作者 <b>Rinn</b>，为本项目地图开发提供思路与实现方法。</p>
         <p class="note" style="margin-bottom:6px">同时，本项目在开发过程中参考、使用了优秀的开源项目：</p>
@@ -3180,7 +3213,7 @@
         <p class="note" style="margin-top:8px">在此向所有开源开发者致以感谢。开源社区的共享精神，为本网站的实现提供了重要的技术支撑。</p>
       </div>
     </div>
-    <p class="note">本项目为学生公益项目，持续维护更新中，欢迎大家继续反馈问题、提供数据。</p>
+    <p class="note">本项目为学生公益项目，源码已在 GitHub 开源（MPL-2.0 协议），持续维护更新中，欢迎查看源码、反馈问题或提供数据。</p>
   </div>
 </dialog>
 
@@ -3405,13 +3438,13 @@
     </div>
 
     <h3 class="help-sec">能查哪些校区</h3>
-    <p class="help-body">接了四个校区，加起来两百二十多台桩：</p>
+    <p class="help-body">接了五个校区，加起来三百多台桩：</p>
     <div class="gd-cams">
       <span class="gd-cam"><i></i>渭水校区</span>
       <span class="gd-cam"><i></i>本部北院</span>
       <span class="gd-cam"><i></i>本部南院</span>
       <span class="gd-cam"><i></i>雁塔校区</span>
-      <span class="gd-cam off"><i></i>小寨校区还没有桩接进来</span>
+      <span class="gd-cam"><i></i>小寨校区</span>
     </div>
 
     <h3 class="help-sec">现在能做什么</h3>
@@ -3716,7 +3749,7 @@
      跨境往返就要 1 秒左右 —— 不带 defer 会**阻塞 HTML 解析**，首屏白屏多等一秒。
      安全前提（已核对）：页面只在函数里读 `window.CHD_MAP`（mapAreaOf / buildScope /
      ensureAMap），没有任何顶层同步读；defer 在 DOMContentLoaded 之前执行完，赶得上 boot()。 -->
-<script src="map-data.js?v=186" defer fetchpriority="low"></script>
+<script src="map-data.js?v=191" defer fetchpriority="low"></script>
 <script>
 'use strict';
 
@@ -4011,7 +4044,7 @@ let CRED_MISSING = false;   // 已确认「这一轮拿不到凭证」（见 pai
 const KEY_DEVICES = 'cpk.devices';
 const KEY_DEVICES_SCHEMA = 'cpk.devices.schema';
 const KEY_DEVICES_TS = 'cpk.devices.ts';
-const DEVICE_SCHEMA = 14;  // 清单格式版本：2 = 支持「桩号 名称 @地址」+ 任意编号前缀
+const DEVICE_SCHEMA = 18;  // 清单格式版本：2 = 支持「桩号 名称 @地址」+ 任意编号前缀
 /* schema 3（2026-10-21）= 「**新增分区要能自动补进老浏览器**」。
  * schema 4（2026-10-21）= 再加一个分区（当时的名字是「物流服务中心」）。
  * schema 5（2026-10-24）= 该分区**改名**「物流服务中心」→「物业服务中心」。
@@ -4088,6 +4121,24 @@ const SCHEMA_ADDED_LOCATIONS = {
      ⚠️ 不升到 14 的浏览器会继续显示「3号楼南」「3号楼东」两个地址、N/M 编号，
         且地图上按新 loc 查不到 → 这 12 台不上图（卡片还在）。 */
   14: ['南院-3号楼东南'],
+  /* 15（2026-11-24 v3.44）= 新增「渭水-鸿远1区」24 台（H-01~H-16 鸿远教学楼一区东侧一排、
+     Y-01~Y-08 南侧一列，两套短号同一分区，和「3号楼东南」一个写法）。
+     ⚠️ 这批桩平台上能查，进快照排班（第 6 槽，和 n3se 同一跳）。
+     ⚠️ 老浏览器不升到 15 就永远只有 253 台：迁移分支只补「本版新增分区」的桩。 */
+  15: ['渭水-鸿远1区'],
+  /* 16（2026-11-29 v3.46）= 南院「7号楼」位置补 14 台（L-10~L-23）
+     + 新增「9号楼」12 台（J-01~J-12，4 列各 3 台）。
+     ⚠️ 7号楼这一条同时覆盖老分区：appendNewLocationDevices 按 id 去重，
+        老浏览器只会补进 14 台新的，原有 9 台不会被复制。 */
+  16: ['南院-7号楼', '南院-9号楼'],
+  /* 17（2026-11-29 v3.47）= 7号楼拆区：三区 14 台（M-01~M-14）属于新 location，
+     老浏览器升到 17 时按这条补进来；二区 9 台是老分区改名，
+     由 SCHEMA_CODE_RENAMES[17] 把 location 从「南院-7号楼」改成二区。 */
+  17: ['南院-三区7号楼'],
+  /* 18（2026-12-06 v3.47）= 小寨校区首批 17 台，三个新分区。
+     ⚠️ 老浏览器升到 18 时按这条把 17 台补进清单；三个 location 都是新名字，
+        不涉及改名，所以 SCHEMA_CODE_RENAMES 不用加。 */
+  18: ['小寨-学生食堂北', '小寨-学生食堂西北', '小寨-南门北'],
 };
 
 /* 桩号**改名**表：{ schema 版本: { 设备 id(大写): 新桩号 } }。
@@ -4135,6 +4186,36 @@ const SCHEMA_CODE_RENAMES = {
     'PILE0211': 'E-05',
     'PILE0212': 'E-06',
   },
+  /* 17（2026-11-29 v3.47）：7号楼 23 台拆成二区/三区。
+     · PILE0213~0221（L-01~L-09）→ location 改二区，code 不变；
+     · PILE0278~0291（原 L-10~L-23）→ code 改 M-01~M-14 + location 改三区。
+     ⚠️ -device id 不动；applySchemaIdentityFixes 按 id 取 DEFAULT_DEVICES 的
+        name/location，所以这里只写 code 即可，三样会自动一起对齐。 */
+  17: {
+    'PILE0213': 'L-01',
+    'PILE0214': 'L-02',
+    'PILE0215': 'L-03',
+    'PILE0216': 'L-04',
+    'PILE0217': 'L-05',
+    'PILE0218': 'L-06',
+    'PILE0219': 'L-07',
+    'PILE0220': 'L-08',
+    'PILE0221': 'L-09',
+    'PILE0278': 'M-01',
+    'PILE0279': 'M-02',
+    'PILE0280': 'M-03',
+    'PILE0281': 'M-04',
+    'PILE0282': 'M-05',
+    'PILE0283': 'M-06',
+    'PILE0284': 'M-07',
+    'PILE0285': 'M-08',
+    'PILE0286': 'M-09',
+    'PILE0287': 'M-10',
+    'PILE0288': 'M-11',
+    'PILE0289': 'M-12',
+    'PILE0290': 'M-13',
+    'PILE0291': 'M-14',
+  },
 };
 
 /* 分区**改名**表：[旧名片段, 新名片段]。由 `normKey()` 统一套用。
@@ -4156,7 +4237,10 @@ const LOCATION_RENAMES = [['物流服务中心', '物业服务中心'],
         「南院-3号楼东南」里**包含**「南院-3号楼南」，片段替换会把已经改好的新名字
         再替换一次，变成「南院-3号楼东南东」，而且每次打开页面都会再长一截。 */
   ['南院-3号楼南', '南院-3号楼东南', true],
-  ['南院-3号楼东', '南院-3号楼东南', true]];
+  ['南院-3号楼东', '南院-3号楼东南', true],
+  /* 2026-11-29 v3.47：老「南院-7号楼」= 现在的二区（原 9 台）。
+     整键相等，不碰「南院-二区7号楼」/「南院-三区7号楼」新名。 */
+  ['南院-7号楼', '南院-二区7号楼', true]];
 
 // 腾讯位置服务 key（WebServiceAPI）。填入后地图弹窗自动使用真实地图；
 // 留空时页面会提示填写，也可用 ?tmapkey=xxx 临时注入（会存入本机）。
@@ -4532,16 +4616,16 @@ const DEFAULT_DEVICES = [
   { id: 'PILE0210', code: 'E-04', name: '南院 E-04 号桩', location: '南院-3号楼东南' },
   { id: 'PILE0211', code: 'E-05', name: '南院 E-05 号桩', location: '南院-3号楼东南' },
   { id: 'PILE0212', code: 'E-06', name: '南院 E-06 号桩', location: '南院-3号楼东南' },
-  /* 南院-7号楼东：9 台（二区 7 号楼与 9 号楼之间，3 行 × 3 列）。 */
-  { id: 'PILE0213', code: 'L-01', name: '南院 L-01 号桩', location: '南院-7号楼' },
-  { id: 'PILE0214', code: 'L-02', name: '南院 L-02 号桩', location: '南院-7号楼' },
-  { id: 'PILE0215', code: 'L-03', name: '南院 L-03 号桩', location: '南院-7号楼' },
-  { id: 'PILE0216', code: 'L-04', name: '南院 L-04 号桩', location: '南院-7号楼' },
-  { id: 'PILE0217', code: 'L-05', name: '南院 L-05 号桩', location: '南院-7号楼' },
-  { id: 'PILE0218', code: 'L-06', name: '南院 L-06 号桩', location: '南院-7号楼' },
-  { id: 'PILE0219', code: 'L-07', name: '南院 L-07 号桩', location: '南院-7号楼' },
-  { id: 'PILE0220', code: 'L-08', name: '南院 L-08 号桩', location: '南院-7号楼' },
-  { id: 'PILE0221', code: 'L-09', name: '南院 L-09 号桩', location: '南院-7号楼' },
+  /* 南院-二区7号楼：9 台（原「7号楼东」，3 行 × 3 列；v3.47 拆分后定名）。 */
+  { id: 'PILE0213', code: 'L-01', name: '南院 L-01 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0214', code: 'L-02', name: '南院 L-02 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0215', code: 'L-03', name: '南院 L-03 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0216', code: 'L-04', name: '南院 L-04 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0217', code: 'L-05', name: '南院 L-05 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0218', code: 'L-06', name: '南院 L-06 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0219', code: 'L-07', name: '南院 L-07 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0220', code: 'L-08', name: '南院 L-08 号桩', location: '南院-二区7号楼' },
+  { id: 'PILE0221', code: 'L-09', name: '南院 L-09 号桩', location: '南院-二区7号楼' },
   /* 南院-东门：8 台（东门内侧、翠华幼儿园西北，横排自西向东）。 */
   { id: 'PILE0222', code: 'K-01', name: '南院 K-01 号桩', location: '南院-东门' },
   { id: 'PILE0223', code: 'K-02', name: '南院 K-02 号桩', location: '南院-东门' },
@@ -4575,6 +4659,80 @@ const DEFAULT_DEVICES = [
   { id: 'PILE0251', code: 'G-22', name: '渭水校区 G-22 号桩', location: '渭水-公路学院南' },
   { id: 'PILE0252', code: 'G-23', name: '渭水校区 G-23 号桩', location: '渭水-公路学院南' },
   { id: 'PILE0253', code: 'G-24', name: '渭水校区 G-24 号桩', location: '渭水-公路学院南' },
+  /* 2026-11-24 v3.44 新增「渭水-鸿远1区」24 台（H-01~H-16 + Y-01~Y-08）。 */
+  { id: 'PILE0254', code: 'H-01', name: '渭水校区 H-01 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0255', code: 'H-02', name: '渭水校区 H-02 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0256', code: 'H-03', name: '渭水校区 H-03 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0257', code: 'H-04', name: '渭水校区 H-04 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0258', code: 'H-05', name: '渭水校区 H-05 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0259', code: 'H-06', name: '渭水校区 H-06 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0260', code: 'H-07', name: '渭水校区 H-07 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0261', code: 'H-08', name: '渭水校区 H-08 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0262', code: 'H-09', name: '渭水校区 H-09 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0263', code: 'H-10', name: '渭水校区 H-10 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0264', code: 'H-11', name: '渭水校区 H-11 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0265', code: 'H-12', name: '渭水校区 H-12 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0266', code: 'H-13', name: '渭水校区 H-13 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0267', code: 'H-14', name: '渭水校区 H-14 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0268', code: 'H-15', name: '渭水校区 H-15 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0269', code: 'H-16', name: '渭水校区 H-16 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0270', code: 'Y-01', name: '渭水校区 Y-01 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0271', code: 'Y-02', name: '渭水校区 Y-02 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0272', code: 'Y-03', name: '渭水校区 Y-03 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0273', code: 'Y-04', name: '渭水校区 Y-04 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0274', code: 'Y-05', name: '渭水校区 Y-05 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0275', code: 'Y-06', name: '渭水校区 Y-06 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0276', code: 'Y-07', name: '渭水校区 Y-07 号桩', location: '渭水-鸿远1区' },
+  { id: 'PILE0277', code: 'Y-08', name: '渭水校区 Y-08 号桩', location: '渭水-鸿远1区' },
+
+  /* 2026-11-29 v3.47：原 7号楼补的 14 台独立成「三区7号楼」，编号 L-10~L-23 → M-01~M-14。 */
+  { id: 'PILE0278', code: 'M-01', name: '南院 M-01 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0279', code: 'M-02', name: '南院 M-02 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0280', code: 'M-03', name: '南院 M-03 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0281', code: 'M-04', name: '南院 M-04 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0282', code: 'M-05', name: '南院 M-05 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0283', code: 'M-06', name: '南院 M-06 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0284', code: 'M-07', name: '南院 M-07 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0285', code: 'M-08', name: '南院 M-08 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0286', code: 'M-09', name: '南院 M-09 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0287', code: 'M-10', name: '南院 M-10 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0288', code: 'M-11', name: '南院 M-11 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0289', code: 'M-12', name: '南院 M-12 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0290', code: 'M-13', name: '南院 M-13 号桩', location: '南院-三区7号楼' },
+  { id: 'PILE0291', code: 'M-14', name: '南院 M-14 号桩', location: '南院-三区7号楼' },
+  /* 2026-11-29 v3.46：新增南院9号楼 12 台（J-01~J-12，4 列各 3 台）。 */
+  { id: 'PILE0292', code: 'J-01', name: '南院 J-01 号桩', location: '南院-9号楼' },
+  { id: 'PILE0293', code: 'J-02', name: '南院 J-02 号桩', location: '南院-9号楼' },
+  { id: 'PILE0294', code: 'J-03', name: '南院 J-03 号桩', location: '南院-9号楼' },
+  { id: 'PILE0295', code: 'J-04', name: '南院 J-04 号桩', location: '南院-9号楼' },
+  { id: 'PILE0296', code: 'J-05', name: '南院 J-05 号桩', location: '南院-9号楼' },
+  { id: 'PILE0297', code: 'J-06', name: '南院 J-06 号桩', location: '南院-9号楼' },
+  { id: 'PILE0298', code: 'J-07', name: '南院 J-07 号桩', location: '南院-9号楼' },
+  { id: 'PILE0299', code: 'J-08', name: '南院 J-08 号桩', location: '南院-9号楼' },
+  { id: 'PILE0300', code: 'J-09', name: '南院 J-09 号桩', location: '南院-9号楼' },
+  { id: 'PILE0301', code: 'J-10', name: '南院 J-10 号桩', location: '南院-9号楼' },
+  { id: 'PILE0302', code: 'J-11', name: '南院 J-11 号桩', location: '南院-9号楼' },
+  { id: 'PILE0303', code: 'J-12', name: '南院 J-12 号桩', location: '南院-9号楼' },
+  /* v3.47 小寨校区首批 17 台（PDF《本部西院充电桩地图与二维码》）：
+     A 区学生食堂西北侧 9 台（A1~A9，自东向西）、B 区学生食堂北侧 3 台（B1~B3，自西向东）、
+     C 区南门北侧 5 台（C1~C5，自北向南）。桩号就是贴纸上印的字，不加横线。 */
+  { id: 'PILE0304', code: 'A1', name: '小寨 A1 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0305', code: 'A2', name: '小寨 A2 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0306', code: 'A3', name: '小寨 A3 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0307', code: 'A4', name: '小寨 A4 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0308', code: 'A5', name: '小寨 A5 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0309', code: 'A6', name: '小寨 A6 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0310', code: 'A7', name: '小寨 A7 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0311', code: 'A8', name: '小寨 A8 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0312', code: 'A9', name: '小寨 A9 号桩', location: '小寨-学生食堂西北' },
+  { id: 'PILE0313', code: 'B1', name: '小寨 B1 号桩', location: '小寨-学生食堂北' },
+  { id: 'PILE0314', code: 'B2', name: '小寨 B2 号桩', location: '小寨-学生食堂北' },
+  { id: 'PILE0315', code: 'B3', name: '小寨 B3 号桩', location: '小寨-学生食堂北' },
+  { id: 'PILE0316', code: 'C1', name: '小寨 C1 号桩', location: '小寨-南门北' },
+  { id: 'PILE0317', code: 'C2', name: '小寨 C2 号桩', location: '小寨-南门北' },
+  { id: 'PILE0318', code: 'C3', name: '小寨 C3 号桩', location: '小寨-南门北' },
+  { id: 'PILE0319', code: 'C4', name: '小寨 C4 号桩', location: '小寨-南门北' },
+  { id: 'PILE0320', code: 'C5', name: '小寨 C5 号桩', location: '小寨-南门北' },
 ];
 
 const $ = (id) => document.getElementById(id);
@@ -5692,6 +5850,7 @@ const LOC_PILL_ORDER = [
   '渭水-物业服务中心',
   '渭水-20号楼',
   '渭水-公路学院南',
+  '渭水-鸿远1区',
   '渭水-朝晖体育场南',
   '渭水-北门',
   '渭水-住宅',
@@ -6253,9 +6412,15 @@ const ADDR_PILL_LABEL = {
   '雁塔-停车场出口': '停车场',
   /* v3.32：南院这处在 7 号楼的**东侧**，页签和地图圈名都按实测位置叫「7号楼东」，
      不想让它们一个说「7号楼」一个说「7号楼东」。 */
-  '南院-7号楼': '7号楼东',
+  '南院-二区7号楼': '二区7号楼',
+  /* v3.47：三区去掉校区前缀刚好 4 字，胶囊沿用简称。 */
+  '南院-三区7号楼': '三区7号楼',
+  /* v3.46：9号楼去掉校区前缀刚好 3 字，胶囊沿用简称。 */
+  '南院-9号楼': '9号楼',
   /* v3.34：公路学院南去掉校区前缀还有 5 个字，胶囊那排再挤一颗容易换行。 */
   '渭水-公路学院南': '公路南',
+  /* v3.44：鸿远1区 5 个字，胶囊压短到 4 字。 */
+  '渭水-鸿远1区': '鸿远',
   /* v3.40：渭水这排按产品方给的六个名字逐字对齐 ——
      物业 / 20楼 / 公路南 / 体育场 / 北门 / 住宅。
      原来「物业服务中心」5 个字的胶囊在这排里最宽，还把后面几颗挤到了可视区外；
@@ -6265,6 +6430,11 @@ const ADDR_PILL_LABEL = {
   '渭水-物业服务中心': '物业',
   '渭水-20号楼': '20楼',
   '渭水-朝晖体育场南': '体育场',
+  /* v3.47：小寨三处。去掉「小寨-」前缀分别是 5 / 6 / 3 字，这一排有四颗，
+     压短到「食堂北 / 食堂西北 / 南门北」才放得下。 */
+  '小寨-学生食堂北': '食堂北',
+  '小寨-学生食堂西北': '食堂西北',
+  '小寨-南门北': '南门北',
 };
 
 /** 地址胶囊上那一颗的字。`shortAddrLabel` 的老行为作为兜底。 */
@@ -6361,7 +6531,7 @@ function render(devices, results) {
       + '<path d="M12 21s6.6-5.4 6.6-10.6a6.6 6.6 0 1 0-13.2 0C5.4 15.6 12 21 12 21z"/>'
       + '<circle cx="12" cy="10.2" r="2.5"/></svg></button>';
 
-    const stale = ports.length && Date.now() - record.at > 180000 ? ' · 旧记录' : '';
+    const stale = ports.length && !record.snap && Date.now() - record.at > 180000 ? ' · 旧记录' : '';
     /* pending 的 foot 以前留空（理由：药丸已写「查询中」，再写就是重复）。
        v2.43 药丸下线 → 这条理由消失，脚注必须补上「正在查询…」，
        否则这张卡的脚注整行为空、卡片底边直接贴住格子。 */
@@ -6439,6 +6609,9 @@ function render(devices, results) {
     ? `共统计 ${statValid}/（${statValid + statInvalid}）插座`
     : '共统计 –/（–）插座';
   $('s-time').textContent = newest ? fmtStatTime(newest) : '–';
+  /* v3.42：偏旧判定跟着**当前视图**走 —— 和上面这个「更新时间」同一个数。
+     原来比的是全局最旧的一台，别的校区有一台半小时没刷，当前视图就被误标偏旧。 */
+  paintSnapStale(newest);
 
   // 工具栏：清单里有桩就显示（看的是**筛选前**的台数，见上面 totalDevices 的说明）
   $('toolbar').hidden = totalDevices === 0;
@@ -6493,6 +6666,82 @@ function seedFirstPaint() {
   } catch (e) {
     console.warn('[boot] 首屏预渲染失败，等网络那一轮再画', e);
   }
+}
+
+/**
+ * v3.42 首屏快照：一次 GET /api/snap?area=all，把 14 区 253 台状态铺出来。
+ * 快照结构：areas[].snapshot.devices[id] = { p:'0101…'(每端口状态), f, n, t(秒) }
+ *   p 每字符 '0'=空闲 → state 0，其余 → state 1；num 从 1 递增。
+ *   t 是"秒"（Worker 的 now() 返回秒），×1000 转前端毫秒。
+ * 快照里没有的桩（如公路学院南 G-01~G-24）保持原 cache / "尚未查询"，不强改。
+ * @returns {boolean} 是否真的铺进了数据（boot 据此决定是否再发实时 refresh）
+ */
+async function paintSnapFirst() {
+  try {
+    const ac = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = ac ? setTimeout(() => ac.abort(), 8000) : null;
+    let res;
+    try {
+      res = await fetch(SNAP_PATH, { cache: 'no-store', signal: ac ? ac.signal : undefined });
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (!res || !res.ok) return false;
+    const data = await res.json();
+    if (!data || !Array.isArray(data.areas)) return false;
+    const devices = getDevices();
+    if (!devices.length) return false;
+    const byId = new Map(devices.map((d, i) => [d.id, i]));
+    const cache = readCache();
+    const now = Date.now();
+    let matched = 0;
+    let newestAt = 0;
+    let oldestAgeMs = 0;
+    for (const area of data.areas) {
+      const snap = area && area.snapshot;
+      if (!snap || !snap.devices) continue;
+      const areaAt = Number(snap.at) || 0;
+      for (const id of Object.keys(snap.devices)) {
+        const i = byId.get(id);
+        if (i === undefined) continue;
+        const dev = snap.devices[id];
+        const p = String((dev && dev.p) || '');
+        if (!p) continue;
+        const ports = Array.prototype.map.call(p, (ch, k) => ({ num: k + 1, state: ch === '0' ? 0 : 1 }));
+        if (!isValidPorts(ports)) continue;
+        const atMs = (Number(dev.t) || areaAt) * 1000;
+        if (atMs > newestAt) newestAt = atMs;
+        const age = Math.max(0, now - atMs);
+        if (age > oldestAgeMs) oldestAgeMs = age;
+        cache[id] = { at: atMs, ports, error: null, snap: true };
+        matched += 1;
+      }
+    }
+    if (!matched) return false;
+    store.set(KEY_CACHE, cache);
+    const results = devices.map((d) => cache[d.id] || { at: 0, ports: [], error: '尚未查询' });
+    render(devices, results);
+    if (amapActive && window.CHD_AMAP) window.CHD_AMAP.setPiles(amapDevices(), { keepCamera: true });
+    snapMeta = { at: newestAt, oldestAgeMs, count: matched, degraded: !data.ok };
+    return true;
+  } catch (e) {
+    console.warn('[snap] 首屏快照读取失败，回退本地缓存/实时', e);
+    return false;
+  }
+}
+
+/** v3.42 偏旧状态：快照年龄超 30 分钟才挂常驻提示。
+ *  只改"更新时间"卡的副标题文字 + 颜色（不增元素、不改尺寸，零 CLS），
+ *  不用 #banner（文档流里的块，显隐各推 56px，两个 CLS）。 */
+function paintSnapStale(newestAt) {
+  const cap = $('stat-time-cap');
+  const card = cap && cap.closest('.stat');
+  if (!cap || !card) return;
+  /* newestAt 由 render() 按当前视图算好传进来；没传 = 还没有数据，按「不偏旧」处理。 */
+  const at = Number(newestAt) || 0;
+  const old = at > 0 && Date.now() - at > SNAP_STALE_MS;
+  cap.textContent = old ? '数据偏旧 · 点刷新' : '更新时间';
+  card.classList.toggle('stale', old);
 }
 
 /* ---------------- 地图（SVG viewBox 相机 + 原图底图） ---------------- */
@@ -6665,6 +6914,15 @@ const GONGLU_AMAP = {
   campus: 'weishui',
   fallbackStaticId: 'overview',
 };
+/* 2026-11-24 v3.44「鸿远1区」24 台。与公路学院南同构：
+   · 落点由 map-amap.js 的 H_GEO（16 台）与 HY_Y_GEO（8 台）决定；
+   · 取景框由 map-data.js 的 areas['渭水-鸿远1区'].line 决定。 */
+const HONGYUAN_AMAP = {
+  id: 'hongyuan1', label: '渭水 · 鸿远1区', name: '鸿远1区',
+  layout: 'amap', area: '渭水-鸿远1区',
+  campus: 'weishui',
+  fallbackStaticId: 'overview',
+};
 /* 「北院停车场」分区（2026-11-02 v2.72）——**第一个不在渭水校区的分区**。
  * 与住宅/物业/20号楼完全同构，只是 `campus` 不同：
  *   · 落点由 `map-amap.js` 的 `BY_GEO` 决定（7 排 × 8~9 个固定点，共 57 个）；
@@ -6748,10 +7006,9 @@ const PARK_AMAP = {
  * 地址都带名字出现在图上（徽章写「N 台 · M 空位」，缩小时合成带名字的圈）。
  * 换句话说：不用改 map-amap.js，也不用给 map-data.js 加校区框。
  *
- * ⚠️ 小寨不在这里：它原本那颗 `xiaozhai` 页签就叫「校区全图」，但 0 台桩。
- *    真改成 campus 视图的话 `campusBBox()` 空桩兜底会并上 `CHD_MAP.areas` 全部 12 个键
- *    → 镜头飞到 10 km 外。保持 `area:'小寨-校区'` 的分区视图，取景框就是小寨自己，
- *    表头「小寨校区 · 暂无点位」，行为与「校区全图」一致。
+ * ✅ 小寨（v3.47）：原来 0 台，只能挂一块 `area:'小寨-校区'` 的死框冒充「校区全图」。
+ *    现在 17 台接进来，改走和北院/雁塔/南院一样的 campus 视图 ——
+ *    `campusBBox()` 按真实桩点取景，那块死键已从 map-data.js 删掉。
  *
  * 🔴 全图放在 MAP_ORDER 里该校区第一块：`pickCampus()` / `openMap()` / 「← 总览」
  *    都按 `MAP_ORDER.find(m => m.campus === ...)` 找落点，于是选校区默认就是全图
@@ -6767,9 +7024,34 @@ const YANTA_OVERVIEW = {
   layout: 'amap', campus: 'yanta',
   fallbackStaticId: 'overview',
 };
-const XIAOZHAI_AMAP = {
-  id: 'xiaozhai', label: '小寨校区', name: '小寨校区',
-  layout: 'amap', area: '小寨-校区',
+/* 2026-12-06 v3.47：小寨校区接进 17 台，终于能和北院/雁塔/南院一样用「校区全图 + 场地」。
+ * 以前 0 台，只能挂一块 `area:'小寨-校区'` 的死框当全图（campus 视图空桩兜底会把
+ * CHD_MAP.areas 全部键并进来 → 镜头飞到 10 km 外，所以当时不敢走 campus 视图）。
+ * 现在有桩了，`campusBBox()` 按真实桩点取景，那块「小寨-校区」死键已从 map-data 删掉。
+ * ⚠️ 页签按钮是手写 DOM（#map-tabs），加对象必须同时加按钮。 */
+const XIAOZHAI_OVERVIEW = {
+  id: 'campus-xiaozhai', label: '小寨校区 · 全图', name: '小寨校区',
+  layout: 'amap', campus: 'xiaozhai',
+  fallbackStaticId: 'overview',
+};
+/* B 区：学生食堂北侧通道 3 台（B1~B3，自西向东），东西向 23 m 一排。 */
+const XZB_AMAP = {
+  id: 'xzb', label: '小寨 · 食堂北', name: '学生食堂北',
+  layout: 'amap', area: '小寨-学生食堂北',
+  campus: 'xiaozhai',
+  fallbackStaticId: 'overview',
+};
+/* A 区：学生食堂西北侧通道 9 台（A1~A9，**自东向西**编号），东西向 42 m 一排。 */
+const XZA_AMAP = {
+  id: 'xza', label: '小寨 · 食堂西北', name: '学生食堂西北',
+  layout: 'amap', area: '小寨-学生食堂西北',
+  campus: 'xiaozhai',
+  fallbackStaticId: 'overview',
+};
+/* C 区：南门北侧通道 5 台（C1~C5，**自北向南**编号），南北向 24 m 一列。 */
+const XZC_AMAP = {
+  id: 'xzc', label: '小寨 · 南门北', name: '南门北',
+  layout: 'amap', area: '小寨-南门北',
   campus: 'xiaozhai',
   fallbackStaticId: 'overview',
 };
@@ -6793,8 +7075,20 @@ const N3SE_AMAP = {
   fallbackStaticId: 'overview',
 };
 const N7_AMAP = {
-  id: 'n7', label: '南院 · 7号楼东', name: '7号楼东',
-  layout: 'amap', area: '南院-7号楼',
+  id: 'n7', label: '南院 · 二区7号楼', name: '二区7号楼',
+  layout: 'amap', area: '南院-二区7号楼',
+  campus: 'nanyuan',
+  fallbackStaticId: 'overview',
+};
+const N7B_AMAP = {
+  id: 'n7b', label: '南院 · 三区7号楼', name: '三区7号楼',
+  layout: 'amap', area: '南院-三区7号楼',
+  campus: 'nanyuan',
+  fallbackStaticId: 'overview',
+};
+const N9_AMAP = {
+  id: 'n9', label: '南院 · 9号楼', name: '9号楼',
+  layout: 'amap', area: '南院-9号楼',
   campus: 'nanyuan',
   fallbackStaticId: 'overview',
 };
@@ -6816,13 +7110,13 @@ const NDOOR_AMAP = {
    ⚠️ 后面几颗各属**另一个校区**，不会和渭水那 6 颗同时出现 ——
       `syncMapTabs()` 会按 `campus` 把别的校区的页签整颗藏掉。 */
 const MAP_ORDER = [
-  AMAP_MAP, ZHU_AMAP, WULIU_MAP, LOU20_AMAP, GONGLU_AMAP, BEIMEN_AMAP, CHAOHUI_AMAP,
+  AMAP_MAP, ZHU_AMAP, WULIU_MAP, LOU20_AMAP, GONGLU_AMAP, HONGYUAN_AMAP, BEIMEN_AMAP, CHAOHUI_AMAP,
   BEIYUAN_OVERVIEW, BEIYUAN_AMAP,
   YANTA_OVERVIEW, SHUIYUAN_AMAP, TUSHUGUAN_AMAP, W5_AMAP, PARK_AMAP,
-  XIAOZHAI_AMAP,
+  XIAOZHAI_OVERVIEW, XZB_AMAP, XZA_AMAP, XZC_AMAP,
   /* v3.30 本部南院（第五个校区）。顺序不影响同屏表现 —— 页签按 `campus` 过滤，
      一个校区同一时刻只显示自己那几颗；`MAP_ORDER.find(campus===x)` 也只在本校区内命中。 */
-  NANYUAN_OVERVIEW, N3SE_AMAP, N7_AMAP, NDOOR_AMAP,
+  NANYUAN_OVERVIEW, N3SE_AMAP, N7_AMAP, N7B_AMAP, N9_AMAP, NDOOR_AMAP,
 ];
 // 总览图上的分区锚点（底图像素坐标，底图 9600×3422）
 //   labelSide:'left' 把地址名排到点的左边 —— 北门这个点在图上紧挨着底图自己的红色「北门」二字，
@@ -7674,7 +7968,7 @@ function ensureTMap() {
       });
     };
     if (window.CHD_TMAP && window.CHD_MAP) { boot(); return; }
-    loadScriptOnce('map-data.js?v=186')
+    loadScriptOnce('map-data.js?v=191')
       .then(() => loadScriptOnce('map-tmap.js?v=172'))
       .then(boot)
       .catch(() => done(false));
@@ -7743,7 +8037,7 @@ let mapAssetsPromise = null;
 function preloadMapAssets(priority) {
   if (mapAssetsPromise) return mapAssetsPromise;
   mapAssetsPromise = loadLocalKeyOnce().then(() => {
-    const jobs = [loadScriptOnce('map-amap.js?v=174', priority)];
+    const jobs = [loadScriptOnce('map-amap.js?v=181', priority)];
     if (!window.AMap && window.CHD_AMAP_KEY && window.CHD_AMAP_SCODE) {
       window._AMapSecurityConfig = { securityJsCode: window.CHD_AMAP_SCODE };
       jobs.push(loadScriptOnce('https://webapi.amap.com/maps?v=2.0&key='
@@ -7809,11 +8103,11 @@ function ensureAMap() {
       });
     };
     if (window.CHD_AMAP && window.CHD_MAP) { boot(); return; }
-    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=186">` 加载好
+    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=191">` 加载好
        （见那里的长注释：冷启动没有它 → `mapAreaOf()` 的两个兜底同值 → 弧线判据恒真 ✗）。
        所以这里先看 `window.CHD_MAP` 在不在，在就跳过，避免重复拉一次；
        若那个静态标签**没加载成功**（例如断网中途失败），仍会走 `loadScriptOnce` 重试 ✓ */
-    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=186'))
+    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=191'))
       .then(preloadMapAssets)
       .then(boot)
       .catch(() => done(false));
@@ -8745,6 +9039,8 @@ function hideProgress() {
 
 async function refresh({ force = false, retried = false, only = null, autoRetry = false } = {}) {
   paintCred();
+  /* v3.42：进入实时查询，快照来源标记失效——撤掉偏旧提示。 */
+  if (snapMeta) snapMeta = null;
   /* 🔴 2026-10-27：改看 `credState()`。访客手上没有 token，但服务端有 ——
    * 以前这里判 `tokenState()` 就会直接 return，表现是「已取到凭证，正在查询…」
    * 之后永远不出卡片，而网络面板里一个 /api/pile 都没有。
@@ -9511,6 +9807,11 @@ const BOX_PATH = '/api/cred';
  * 会被整片超时（2026-10-23 实测：换电脑换手机都一样，只有换网络才恢复）。
  * 走 Worker 后出口换成 Cloudflare，且结果按台缓存 5 分钟，多人共享。 */
 const PILE_PROXY_PATH = '/api/pile';
+/* v3.42 首屏快照通路：弱网/流量下一次 GET 拿全区状态，秒级铺卡片，
+ * 不再等逐台实时查（校园网要 20~30 秒）。实时查只在用户主动刷新/换地址时走。 */
+const SNAP_PATH = '/api/snap?area=all';
+const SNAP_STALE_MS = 30 * 60 * 1000;   // 偏旧阈值 30 分钟
+let snapMeta = null;   // { at, oldestAgeMs, count, degraded } —— 首屏快照的来源标记
 /* 🔴 一批 12 台，**不是** 40（2026-10-24 实测修正）。
  * 平台对同一出口的并发有硬上限：20 并发 1.9 秒全成；30 并发约 1/3 超时；
  * 40 并发只剩 3 台成功。原来一批 40 台 → Worker 内部 40 并发 → 整批超时 →
@@ -10687,8 +10988,24 @@ const RV_AREAS = [
         键名一变，历史统计里那两条就再也对不上了 —— 这是有意的：合并后「3号楼南 80%」
         和「3号楼东南 80%」不是同一个口径，硬拼成一条会误导人。 */
   { key: 'n3se', name: '3号楼东南', campus: 'nanyuan' },
-  { key: 'n7', name: '7号楼东', campus: 'nanyuan' },
+  { key: 'n7', name: '二区7号楼', campus: 'nanyuan' },
+  /* v3.47：三区 14 台独立进一周回顾。键名与快照站 partitions.mjs 逐字一致。 */
+  { key: 'n7b', name: '三区7号楼', campus: 'nanyuan' },
+  /* v3.46：9号楼 12 台进快照统计，键名与快照站 partitions.mjs 逐字一致。 */
+  { key: 'n9', name: '9号楼', campus: 'nanyuan' },
   { key: 'ndoor', name: '东门', campus: 'nanyuan' },
+  /* v3.44：鸿远1区进快照统计，键名与快照站 partitions.mjs 逐字一致。 */
+  { key: 'hongyuan1', name: '鸿远', campus: 'weishui' },
+  /* v3.45：公路学院南 24 台接入快照（平台已实测可查），进一周回顾。
+     键名 gonglunan 与快照站 partitions.mjs、地图页签 id 三处逐字一致。 */
+  { key: 'gonglunan', name: '公路南', campus: 'weishui' },
+  /* v3.47：小寨校区首批 17 台进一周回顾（三处场地各一档）。
+     键名与快照站 partitions.mjs、地图页签 id 三处逐字一致。
+     ⚠️ 小寨从「一台都没有」变成 3 成员校区，RV_CAMPUS_TABS 会自动多一格「小寨」，
+        首页地址胶囊也会自动补一颗「全校区」（addrs.length > 1 那条分支）。 */
+  { key: 'xzb', name: '食堂北', campus: 'xiaozhai' },
+  { key: 'xza', name: '食堂西北', campus: 'xiaozhai' },
+  { key: 'xzc', name: '南门北', campus: 'xiaozhai' },
 ];
 
 /* 「全部地址」改成按校区看（v2.76），校区从三颗并列胶囊收成一颗下拉（v2.77）。
@@ -11833,21 +12150,44 @@ const CHANGELOG = [
      🔴 同一件事只写一条，改了行为就原地改写描述，不另起流水账；单条 ≤200 字。
      只写用户看得见的变化：测试版入口、赞赏码措辞、密钥放哪、Worker/接口一律不进。
      _check_chg_merge 会按页脚版本动态校验「每个 0.1 级恰好一组」。 */
-  /* v3.40：从 v3.39 涨上来，按「每个 0.1 级一组」把 v3.30–v3.39 封口，这里重开一组。 */
-  /* v3.41：本部南院「3号楼南」「3号楼东」两个地址合并成一个，编号改 S/E 开头；
-     下面 v3.40 那组从这条起封口。 */
-  { from: 'v3.41', d: '2026-11-22', items: [
+  /* 🔴 2026-11-23 按用户要求恢复「每 0.1 级一组」：v3.40 / v3.41 / v3.42 曾被拆成
+     三条独立分组（每修一次就顺手新起一组），现在并回 v3.40 这一组，终点跟页脚走。
+     南院 3 号楼「重新排位」与「并成 3号楼东南」是同一处的前后两步，压成一条写最终状态
+     （东门 8 台的排位是另一处，单独留一条）。下面 v3.30 那组仍封口在 v3.39。
+     v3.43 扫码修复、v3.44 鸿远1区、v3.45 公路学院南都落在这一组（同一 3.4x 级，不新起组）。 */
+  { from: 'v3.40', d: '2026-11-22 ~ 12-06', items: [
+    /* v3.48：关于页文案更新（致谢补小寨、加本项目开源地址）。 */
+    '「关于」页更新：致谢名单补上小寨校区参与采集的同学，并新增一行「开源地址」——'
+      + '本项目源码已在 GitHub 开源（MPL-2.0 协议），想看看怎么实现、想提改进的都可以直接翻',
+    /* v3.47：小寨校区首次接桩，同类「多一个校区 / 多一个地址」并进 v3.4x 组。 */
+    '小寨校区接进 17 台桩：学生食堂北侧 3 台、食堂西北侧 9 台、南门北侧 5 台，'
+      + '按现场排位画在地图上，分三颗页签；一周回顾也多了「小寨」这一档。',
+    /* v3.46：南院补 14 台 + 新增 9号楼 12 台，同类改动并进 v3.4x 组。 */
+    '南院新增「9号楼」12 台桩，原 7号楼的 14 台新桩独立为「三区7号楼」（M-01~M-14），'
+      + '老 9 台定名「二区7号楼」；都按现场位置摆在地图上，一周回顾里同步多两档。',
+    /* v3.45：公路学院南接入快照与一周回顾（v3.44 新增鸿远1区同组不新起）。 */
+    '公路学院南 24 台现已能查实时状态，接入后地图和一周回顾都能看到这 24 台的空闲情况。',
+    /* v3.44：新增鸿远1区，和公路学院南同一类「多一个地址」。 */
+    '渭水新增「鸿远1区」24 台桩：鸿远教学楼一区旁，16 台沿东侧一排（H-01~H-16）、'
+      + '8 台在南侧一列（Y-01~Y-08），按实测位置摆放，地图上占一颗页签。',
+    /* v3.43（含其内三次连修）：扫码采集连着修了三次，合成一条写最终状态，
+       过程（参数错位、画布被锁、库要跨境下载）不写进公告。 */
+    '扫码采设备号这回真能扫了：以前要么点开就提示「打不开摄像头」，要么画面明明'
+      + '很清楚却怎么都不认。现在摄像头按原生分辨率逐帧解码、整幅画面都能扫，'
+      + '扫码组件也随本站一起下载（不再依赖境外加速节点），'
+      + '扫到的内容只取二维码里那串设备编号',
+    '打开页面先看快照：一次请求就把全区桩状态铺出来，流量和校园网下不再空等半分钟；'
+      + '要以现场为准时点右上角「刷新」走实时查询。数据超过 30 分钟会在更新时间上标「偏旧」',
+    /* v3.42 补：这条提示原来每次冷启动都弹（判断依据写错了），现在只在真的补上凭证时弹。 */
+    '「已取到云端的最新凭证」这句提示不再每次打开都出现：只有第一次打开、'
+      + '或者本机原来没有可用凭证时才说，平时打开页面更安静',
+    /* v3.41 合并分区 + v3.40 的 3 号楼东重排，同一处只写最终状态。 */
     '南院「3号楼南」和「3号楼东」合并成一个地址「3号楼东南」：地图上只留一颗页签、一张图看全 12 台；'
-      + '南侧编号改成 S-01~S-06、东侧编号 E-01~E-06，位置和实际设备号都没变',
-  ] },
-  { from: 'v3.40', d: '2026-11-22', items: [
+      + '南侧编号 S-01~S-06、东侧编号 E-01~E-06，位置和实际设备号都没变',
+    '南院「东门」8 台按现场情况重新排位，改成两列：左边一列自南向北 1、2、3、7、8，右边一列 4、5、6',
     '查询整片没响应时，顶部不再压一条横幅（那会让整页往下跳一下），'
       + '改成底部浮一句话「查询未响应，换个网络吧」，两秒多自己消失；'
       + '自动刷新照旧静默 10 分钟，手点刷新不受影响',
-    /* 南院两处桩位按产品方手绘示意重排（3号楼东 6 台、东门 8 台）。 */
-    '南院「3号楼东」6 台和「东门」8 台按现场情况重新排位：3 号楼东在原 3 行 2 列的基础上，'
-      + '把 5、6 号挪到 2 号、4 号右边、与左侧 4 台留出一段空档；'
-      + '东门的 8 台改成两列：左边一列自南向北 1、2、3、7、8，右边一列 4、5、6',
   ] },
   { from: 'v3.30', d: '2026-11-22', items: [
     /* v3.39：底部三栏 + 地图页顶部与地址联动。这三条对用户是「一次改版」，
@@ -12344,6 +12684,18 @@ function copyDiag() {
   }
 }
 
+/* v3.42 修（2026-11-23）：公告里每组的「到哪一版」原来一律取页脚版本 cur，
+   于是 v3.42 组显示成「v3.42 – v3.42」，v3.41 / v3.40 / v3.30 三组全都拖一个
+   「– v3.42」。区间互相重叠，看着像公告串行、版本号乱掉。
+   正确口径：某组的结束版本 = **上一组的起始版本减一个 0.1 级**（数组是降序的），
+   只有第一组（最新）的结束版本才是页脚当前版本。 */
+function lowerVersion(v) {
+  const m = /^v(\d+)\.(\d+)$/.exec(String(v || ''));
+  if (!m) return '';
+  const minor = Number(m[2]) - 1;
+  return minor < 0 ? '' : 'v' + m[1] + '.' + String(minor).padStart(m[2].length, '0');
+}
+
 function renderChangelog() {
   const cur = changelogVersion();
   /* 🔴 写公告自己的 #chglog-list。以前写的 #chg-list 被充电记录列表占着。 */
@@ -12353,7 +12705,11 @@ function renderChangelog() {
        两头不一致时用户看到「当前版本 v2.38」而第一条写 v2.37，只会以为公告过期了。
        （内测版退役前是两套编号，更容易对不上；现在单轨，但仍留这条兜底。）
        `CHANGELOG[0].v` 只在页脚解析不出来时用。 */
-    const ver = e.from ? (e.from + ' – ' + cur) : (i === 0 ? cur : e.v);
+    const prevFrom = i > 0 ? CHANGELOG[i - 1].from : '';
+    const upper = lowerVersion(prevFrom) || cur;
+    const ver = e.from
+      ? (e.from === upper ? e.from : e.from + ' – ' + upper)
+      : (i === 0 ? cur : e.v);
     return `<div class="chg-item"><div class="chg-head">
        <span class="chg-ver">${escapeHtml(ver)}</span>${i === 0 ? '<span class="chg-new">最新</span>' : ''}
        <span class="chg-date">${escapeHtml(e.d)}</span>
@@ -15587,46 +15943,111 @@ SET_ENTRIES.forEach((e) => {
 })();
 
 
-/* ── 扫码采设备号（v2.69）────────────────────────────
+/* ── 扫码采设备号（v2.69，v3.44 换解码器）──────────────
    从独立工具 scan.html 并进设置弹窗，三处刻意不一样：
    ① 常驻弹窗，边扫边看 chips 增长（独立页那种「扫完切结果屏」在弹窗里很别扭）；
    ② 多一步「这台站里接没接入」的比对 —— getDevices() 含云端同步加进来的桩，
       判据用编号大写比对（二维码里偶尔会有小写字母）；
-   ③ html5-qrcode 走 jsdelivr → unpkg 双源运行时加载，**不进 SW 壳**：
-      摄像头在线才用得到，预缓存白占 ~200KB 还拖慢首装。 */
-const SCAN_LIBS = [
-  'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js',
-  'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
+   ③ 不再用 html5-qrcode 的扫描循环（画布被取景框尺寸锁死，见 CSS 注释），
+      自己 getUserMedia + 自己抓帧解码。
+
+   🔴🔴 v3.45 修的两个「静默死界面」（表现都是：画面很清楚、已扫 0 台、永远没反应、
+   界面上**一个字的报错都没有** —— 用户看到就像功能坏了）：
+   ① **解码库只从 CDN 拿**：jsdelivr / unpkg 在国内经常连不上或长时间挂住，而加载
+      只有 onerror 才换源、挂住就一直等；解码循环那边写的是「库还没到就 150ms 后再看」，
+      于是永远空转。现在第一源改成**同源自托管** `./lib/jsqr.min.js`（跟页面一起发、
+      SW 会缓存），CDN 只作后备；每个源都有超时，全失败会明确提示并支持点一下重试。
+   ② **原生 BarcodeDetector 优先**：部分内核里它存在、能构造，`detect()` 也 resolve，
+      但永远返回空数组（不 reject）。原逻辑只在 reject 时降级 → 永远卡在原生路径。
+      现在改成「连续 2 秒没结果就永久停用原生检测器、换 jsQR」，两条路都走得到底。
+   ③ 顺带补播放守卫：iOS 上 video 偶发 paused，不播就等于一直在解同一帧画面。 */
+const SCAN_LIB_SOURCES = [
+  /* 同源自托管优先：跟页面同一个域名，不会因为跨境 CDN 抽风而拿不到；
+     40KB 级，SW 的静态 stale-while-revalidate 会把它留住。 */
+  /* 🔴 同源那份要给足时间：46KB 在校园网 / 跨境慢链路上十几秒是常事，
+     上一版设 5 秒就在真机测量里被判成「没加载出来」（2026-11-23 线上自测）。
+     宁可等到它，也绝不提前放弃首选源。 */
+  { url: './lib/jsqr.min.js', ms: 20000 },
+  { url: 'https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js', ms: 8000 },
+  { url: 'https://unpkg.com/jsqr@1.4.0/dist/jsQR.min.js', ms: 8000 },
 ];
-let scanLibIdx = -1;      // 下一个要试的源下标
-let scanScanner = null;   // Html5Qrcode 实例
+let scanLibTried = 0;       // 已经试到第几个源
+let scanLibLoading = false;
+let scanLibFailed = false;  // 所有源都没成
+let scanLibWaiters = [];    // 等库的回调（多个调用点合并成一次加载）
+
+let scanStream = null;    // MediaStream
+let scanVideo = null;     // 自己塞进 #scan-reader 的 <video>
+let scanTrack = null;     // 视频轨（闪光灯约束要从它身上下）
+let scanTimer = 0;        // 解码循环的 setTimeout 句柄
+let scanDetector = null;  // BarcodeDetector 实例；null = 走 jsQR
+let scanDetFails = 0;     // 原生检测器连续 reject 次数
+let scanDetEmpty = 0;     // 原生检测器连续「返回空数组」次数（这才是真坑）
+let scanDetDead = false;  // 已判定原生检测器不可用 —— 判死后绝不允许再 new 出来
+let scanT0 = 0;           // 起解码的时刻（用于「一直认不出」的兜底提示）
+let scanHinted = false;
+let scanCvs = null;
+let scanCtx = null;
 let scanRunning = false;
 let scanStarting = false;
 let scanKnown = null;     // 站内编号 Set（打开弹窗时重建，拿到最新清单）
 const scanSeen = new Set();
 const scanIds = [];
 
+/* 依次试源；每个源都有超时 —— 挂住的源不能把整条链拖死（这是上一版最大的坑）。 */
 function loadQrLib(then) {
-  if (window.Html5Qrcode) { then(true); return; }
-  scanLibIdx += 1;
-  if (scanLibIdx >= SCAN_LIBS.length) { then(false); return; }
+  if (window.jsQR) { then(true); return; }
+  if (then) scanLibWaiters.push(then);
+  if (scanLibFailed) { scanLibDone(false); return; }
+  if (scanLibLoading) return;    // 已经在加载，回调排队等同一个结果
+  scanLibLoading = true;
+  scanLibTried = 0;
+  scanNextLibSource();
+}
+
+function scanLibDone(ok) {
+  scanLibLoading = false;
+  const ws = scanLibWaiters;
+  scanLibWaiters = [];
+  for (let i = 0; i < ws.length; i++) { try { ws[i](ok); } catch (e) {} }
+}
+
+function scanNextLibSource() {
+  if (window.jsQR) { scanLibDone(true); return; }
+  if (scanLibTried >= SCAN_LIB_SOURCES.length) { scanLibFailed = true; scanLibDone(false); return; }
+  const src = SCAN_LIB_SOURCES[scanLibTried++];
   const s = document.createElement('script');
-  s.src = SCAN_LIBS[scanLibIdx];
-  s.onload = () => then(!!window.Html5Qrcode);
-  s.onerror = () => loadQrLib(then);   // 这个源挂了，换下一个
+  let settled = false;
+  /* 🔴 超时只「继续试下一个源」，**不摘 script 元素**：摘掉可能连在途请求一起废掉。
+     慢到的那份仍然会执行、仍然会 set window.jsQR —— scanTick 里有兜底会接住它。 */
+  const next = () => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    scanNextLibSource();
+  };
+  const timer = setTimeout(next, src.ms);
+  s.async = true;
+  s.src = src.url;
+  s.onload = () => {
+    if (settled) return;
+    if (window.jsQR) { settled = true; clearTimeout(timer); scanLibDone(true); return; }
+    next();                      // 200 了但不是我们要的东西（比如被劫持成 HTML）
+  };
+  s.onerror = next;
   document.head.appendChild(s);
 }
 
-/* v3.38：设置打开时预取扫码库。扫码入口藏在设置里，用户从「打开设置」到
- * 「点扫码采设备号」通常有一两秒操作时间，足够把库悄悄拉进 HTTP/SW 缓存，
- * 真点开时 <script src> 直接命中，省掉首次 1~3 秒的 CDN 下载。
- * 🔴 用 no-cors fetch 而不是 loadQrLib：后者会推进 scanLibIdx，预取一旦失败
- *    会让之后真正扫码「无源可试」而永远失败。这里只预热，失败静默，不碰扫码状态。 */
+/* 设置一打开就先把库暖上（只走 HTTP/SW 缓存，不建 <script>）。
+   🔴 现在连「有原生检测器」也照暖：原生那条路随时可能被「2 秒无结果」判死，
+      那时必须已经有 jsQR 才能立刻接上，否则又变成静默空转。 */
 function warmQrLib() {
   try {
-    if (window.Html5Qrcode || window.__qrWarm) return;
+    if (window.__qrWarm || window.jsQR) return;
     window.__qrWarm = true;
-    fetch(SCAN_LIBS[0], { mode: 'no-cors', credentials: 'omit' }).catch(() => {});
+    /* 只暖同源那份：它一定拿得到，而且加载器本来就优先用它；
+       跨境 CDN 只在同源也挂了时才试，没必要一开设置就白跑两个请求。 */
+    fetch(SCAN_LIB_SOURCES[0].url, { credentials: 'same-origin' }).catch(() => {});
   } catch (e) {}
 }
 
@@ -15681,12 +16102,43 @@ function scanBeep() {
 function scanExtractId(raw) {
   const text = String(raw || '').trim();
   if (!text) return null;
-  const m = text.match(/[?&#](?:id|deviceid|device_id|sn|code)=([^&#\s]+)/i);
+  /* ① URL 参数优先：`…?id=PILE0119` / `&sn=` / `code=` —— 参数名明确时最不该猜。
+     2026-11-23 补了 devno / deviceno / pile / pileno 这些平台侧常见的写法。 */
+  const m = text.match(/[?&#](?:id|deviceid|device_id|devno|deviceno|pile|pileno|pilenum|sn|code)=([^&#\s]+)/i);
   if (m && m[1]) {
-    try { return decodeURIComponent(m[1]).trim().toUpperCase(); }
-    catch (e) { return m[1].trim().toUpperCase(); }
+    let v;
+    try { v = decodeURIComponent(m[1]); } catch (e) { v = m[1]; }
+    /* 参数值本身也可能是一长串（`?id=xxx&other=yyy` 之外的情况），统一再洗一次。 */
+    const clean = scanIdShape(v);
+    if (clean) return clean;
   }
-  if (/^[A-Za-z0-9_-]{2,64}$/.test(text)) return text.toUpperCase();
+  /* ② 文本里出现「站内已知编号」→ 直接认它（277 台全在 scanKnownSet 里，最不容易误判）。
+     二维码内容常常是一整串 JSON/URL，用户要的只是里面那一台设备的号。 */
+  const known = scanKnownSet();
+  const up = text.toUpperCase();
+  let hit = '';
+  for (const id of known) {
+    if (id.length >= 6 && up.indexOf(id) >= 0 && id.length > hit.length) hit = id;
+  }
+  if (hit) return hit;
+  /* ③ 整串就是编号 */
+  const whole = scanIdShape(text);
+  if (whole && /^[A-Za-z0-9_-]+$/.test(text)) return whole;
+  /* ④ 兜底：在任意文本里抓「字母前缀 + 数字」的设备号形态 —— 站里还没接入的新桩
+     也要能采（那时 ② 匹配不到）。脱敏版是 PILE0001，真值是 XLA/XLB/YNA + 5 位。 */
+  const g = text.match(/(?:^|[^A-Za-z0-9])([A-Za-z]{2,4}[-_]?\d{4,6})(?![A-Za-z0-9])/);
+  if (g && g[1]) return scanIdShape(g[1]);
+  return null;
+}
+
+/** 把「看起来像设备号」的片段洗成站内大写形式；不像就返回 null。
+    允许中间出现一个 `-`（有的标签印成 XLA-0101），其余非法字符一律不认。
+    🔴 纯数字 6~20 位也放行：平台侧有一部分标签印的是 IMEI 这类长数字串，
+    老逻辑「整串是字母数字就收」本来能采到，加严后不能把它弄丢。 */
+function scanIdShape(v) {
+  const s = String(v || '').trim().replace(/[-_]/g, '').toUpperCase();
+  if (/^[A-Z]{2,4}\d{4,6}$/.test(s)) return s;
+  if (/^\d{6,20}$/.test(s)) return s;
   return null;
 }
 
@@ -15705,15 +16157,18 @@ function scanOnSuccess(decodedText) {
   wrap.appendChild(chip);
   wrap.scrollLeft = wrap.scrollWidth;    // 最新记录始终可见
   scanBeep();
+  /* 认出来了就说明组件齐活 —— 把「正在准备扫码组件…」这类残留提示收掉，
+     免得扫成功了下面还挂着一行准备中。 */
+  scanClearNote();
   showToast(known ? id : id + '（站里还没有这台）', 1800);
   if (navigator.vibrate) { try { navigator.vibrate(40); } catch (e) {} }
 }
 
-/* html5-qrcode 的 start() / clear() 都会把 #scan-reader 整个清空，所以那个容器里
-   只放它自己的 video + canvas，我们一个元素都不往里塞（hud/hint 在外层 .scan-stage）。
-   v2.69 踩过一次：hud 放在容器里被清掉 → $('scan-hud') 为 null → .then 里赋
-   .hidden 抛 TypeError → 被紧邻的 .catch 当成「摄像头打不开」报给用户，
-   而真正的错误原因（打不开摄像头）反倒被掩盖。 */
+/* #scan-reader 里只放 video（v3.44 起这个 video 是我们自己建的），
+   hud / hint / 闪光灯一律挂在外层 .scan-stage。
+   早先 html5-qrcode 起流时会清空容器，把放进去的 hud 一起抹掉 → $('scan-hud')
+   为 null → .then 里赋 .hidden 抛 TypeError → 被紧邻的 .catch 误报成
+   「摄像头打不开」，真正的错误原因反倒被掩盖（v2.69 踩过）。 */
 function scanClearReader() {
   $('scan-reader').replaceChildren();
 }
@@ -15735,10 +16190,17 @@ function scanTorchReset() {
   b.setAttribute('aria-pressed', 'false');
 }
 
+/* 解码节拍与画布宽度上限。1280 是「够用又不烧 CPU」的平衡点：
+   720p 视频按 1280 解码基本是 1:1，再往上只是多花时间。 */
+const SCAN_LOOP_MS = 100;
+const SCAN_MAX_W = 1280;
+
 function scanTorchSupported() {
+  /* 能力探测一定要做：iOS Safari 到今天都不支持 torch 约束，拿不到就把按钮藏掉，
+     而不是给一个点了必然失败的按钮。 */
   try {
-    const caps = scanScanner && scanScanner.getRunningTrackCapabilities();
-    return !!(caps && caps.torch);
+    const c = scanTrack && scanTrack.getCapabilities ? scanTrack.getCapabilities() : null;
+    return !!(c && c.torch);
   } catch (e) {
     return false;    // 少数浏览器这里直接抛，当不支持处理
   }
@@ -15754,15 +16216,15 @@ function scanTorchShow(supported) {
 }
 
 function scanTorchToggle() {
-  const s = scanScanner;
+  const t = scanTrack;
   const btn = $('scan-torch');
-  if (!s || !btn || btn.disabled) return;
+  if (!t || !btn || btn.disabled) return;
   const next = !scanTorchOn;
   btn.disabled = true;
-  /* 库在参数非法时会 throw 字符串（不是 Error），所以这里 String() 一下，
+  /* 浏览器在参数非法时会 throw 字符串（不是 Error），所以这里 String() 一下，
      否则 catch 里拼文案又是一次 TypeError。 */
   Promise.resolve()
-    .then(() => s.applyVideoConstraints({ advanced: [{ torch: next }] }))
+    .then(() => t.applyConstraints({ advanced: [{ torch: next }] }))
     .then(() => {
       scanTorchOn = next;
       if (btn.isConnected) {
@@ -15778,74 +16240,271 @@ function scanTorchToggle() {
     });
 }
 
+/* ── 解码引擎（v3.44）──────────────────────────────────
+   原生 BarcodeDetector 直接把 <video> 喂进去，让它按摄像头原生分辨率解
+   （省掉 drawImage/getImageData，清晰度最高，安卓 Chrome 每帧约 10ms）；
+   没有原生检测器才退到 jsQR，此时画布按视频**原生宽度**（上限 1280）——
+   而不是像 html5-qrcode 那样按取景框的显示尺寸（手机上只有 366 宽），
+   把画面降采样 3.5 倍。那条正是「有画面、怎么都对不出来」的病根。 */
+function scanSetNote(text, warn) {
+  const n = $('scan-note');
+  if (!n) return;
+  n.className = warn ? 'note warn' : 'note';
+  n.textContent = text || '';
+}
+
+function scanClearNote() {
+  const n = $('scan-note');
+  if (n && n.className.indexOf('warn') < 0) { n.className = 'note'; n.textContent = ''; }
+}
+
+function scanPrepareDecoder() {
+  if (scanDetector || window.jsQR) return;
+  /* 有原生检测器就先挂着用（安卓上快得多），但**不放弃 jsQR**：
+     warmQrLib 已经在后台把库备好了，等原生那条路被判死就无缝接上。 */
+  if (!scanDetDead && window.BarcodeDetector) {
+    try {
+      scanDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
+      scanDetEmpty = 0;
+      scanDetFails = 0;
+      return;
+    } catch (e) { scanDetector = null; }
+  }
+  if (scanLibLoading) { scanSetNote('正在准备扫码组件…'); return; }
+  scanSetNote('正在准备扫码组件…');
+  loadQrLib((ok) => {
+    if (ok) { scanClearNote(); return; }
+    scanSetNote('扫码组件没加载出来。点这一行重试，或换手机流量 / 关掉 VPN 再来。', true);
+  });
+}
+
+/* 用户点「重试」用：重置源列表再走一遍（不重置的话 scanLibFailed 会一直拦住）。 */
+function scanLibRetry() {
+  if (window.jsQR) { scanClearNote(); return; }
+  scanLibFailed = false;
+  scanLibLoading = false;
+  scanLibWaiters = [];
+  scanLibTried = 0;
+  scanSetNote('正在重新加载扫码组件…');
+  loadQrLib((ok) => {
+    if (ok) { scanClearNote(); return; }
+    scanSetNote('还是没加载出来，换个网络（关掉 VPN / 用手机流量）再试。', true);
+  });
+}
+
+function scanTick() {
+  scanTimer = 0;
+  if (!scanRunning || !scanVideo) return;
+  const v = scanVideo;
+  const vw = v.videoWidth, vh = v.videoHeight;
+  if (!vw || !vh) { scanTimer = setTimeout(scanTick, 120); return; }
+
+  /* iOS 偶发 paused：不播就等于每一拍都在解同一帧，症状是「画面看着正常、
+     永远认不出」。这里顺手拉一把；拉不动（需要手势）用户可以点取景框。 */
+  if (v.paused) {
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+  }
+
+  if (scanDetector) {
+    scanDetector.detect(v).then((list) => {
+      let hit = '';
+      const arr = list || [];
+      for (let i = 0; i < arr.length; i++) {
+        const r = arr[i];
+        if (r && r.rawValue) { hit = r.rawValue; break; }
+      }
+      if (hit) {
+        scanDetEmpty = 0;
+        scanOnSuccess(hit);
+      } else {
+        /* 🔴🔴 核心修复：**返回空数组也算失败**。部分内核里 BarcodeDetector 能构造、
+           detect 也 resolve，但永远给 []（底层条码模块没装好就这样），不 reject。
+           原逻辑只在 reject 时降级 → 永远卡在原生路径上，界面上就是
+           「画面很清楚、0 台、一个字都不报」。连续 2 秒没结果就永久换 jsQR。 */
+        scanDetEmpty += 1;
+        if (scanDetEmpty >= Math.ceil(2000 / SCAN_LOOP_MS)) {
+          /* 🔴 必须先判死再清实例：不置 scanDetDead 的话 scanPrepareDecoder 会看到
+             window.BarcodeDetector 还在、又 new 一个出来，解码永远卡在原生路径
+             （2026-11-23 自测踩到，症状和线上那条一模一样）。 */
+          scanDetDead = true;
+          scanDetector = null;
+          scanDetEmpty = 0;
+          scanPrepareDecoder();
+        }
+      }
+      scanTimer = setTimeout(scanTick, SCAN_LOOP_MS);
+    }).catch(() => {
+      scanDetFails += 1;
+      if (scanDetFails >= 2) { scanDetDead = true; scanDetector = null; scanDetEmpty = 0; scanPrepareDecoder(); }
+      scanTimer = setTimeout(scanTick, 200);
+    });
+    return;
+  }
+
+  if (!window.jsQR) {
+    /* 库还没到：**不能静默空转**。至少让用户看到「在准备」，而不是死界面。 */
+    if (!scanLibFailed) scanSetNote('正在准备扫码组件…');
+    scanTimer = setTimeout(scanTick, 120);
+    return;
+  }
+
+  /* 库是后来才到的（前一源超时了，但那份最终还是加载成功）：把红字收回去。 */
+  if (scanLibFailed) { scanLibFailed = false; scanSetNote(''); }
+
+  const scale = Math.min(1, SCAN_MAX_W / vw);
+  const w = Math.max(1, Math.round(vw * scale));
+  const h = Math.max(1, Math.round(vh * scale));
+  if (!scanCvs) {
+    scanCvs = document.createElement('canvas');
+    scanCtx = scanCvs.getContext('2d', { willReadFrequently: true });
+  }
+  if (scanCvs.width !== w || scanCvs.height !== h) { scanCvs.width = w; scanCvs.height = h; }
+  try {
+    scanCtx.drawImage(v, 0, 0, w, h);
+    const img = scanCtx.getImageData(0, 0, w, h);
+    /* attemptBoth：纸标签是深底浅块，但屏幕上的码 / 强反光后可能整块反色，
+       两种都试一遍；识别成功立刻返回，只有失败路径才多花一次时间。 */
+    const code = window.jsQR(img.data, w, h, { inversionAttempts: 'attemptBoth' });
+    if (code && code.data) scanOnSuccess(code.data);
+  } catch (e) { /* 流刚切换时偶发 drawImage 失败，下一拍再说 */ }
+
+  /* 12 秒还没认出来：给一句可执行的提示，别让用户对着画面干等。 */
+  if (!scanHinted && scanT0 && Date.now() - scanT0 > 12000 && scanIds.length === 0) {
+    scanHinted = true;
+    const n = $('scan-note');
+    if (n && n.className.indexOf('warn') < 0) {
+      scanSetNote('还没认出二维码：让二维码占满取景框、镜头对准别晃，或擦一下镜头。');
+    }
+  }
+  scanTimer = setTimeout(scanTick, SCAN_LOOP_MS);
+}
+
 function scanStop() {
-  const s = scanScanner;
-  scanScanner = null;
   scanRunning = false;
+  scanStarting = false;
+  if (scanTimer) { clearTimeout(scanTimer); scanTimer = 0; }
+  const s = scanStream;
+  scanStream = null;
+  scanTrack = null;
+  if (scanVideo) {
+    try { scanVideo.pause(); scanVideo.srcObject = null; } catch (e) {}
+    scanVideo = null;
+  }
   scanTorchReset();   // 灯随流一起灭（流停了 torch 本来也会断，这里只管把按钮状态清掉）
-  if (!s) { scanClearReader(); return; }
-  s.stop().then(() => { try { s.clear(); } catch (e) {} scanClearReader(); })
-    .catch(() => scanClearReader());
+  if (s) { try { s.getTracks().forEach((t) => t.stop()); } catch (e) {} }
+  scanClearReader();
+}
+
+function scanOnFail(err) {
+  scanStarting = false;
+  scanRunning = false;
+  scanStream = null;
+  scanClearReader();
+  const name = String((err && err.name) || '');
+  const m = String((err && err.message) || err || '');
+  let text;
+  if (name === 'NotAllowedError' || name === 'SecurityError' || /permission|denied/i.test(m)) {
+    text = '没拿到摄像头权限。手机：点地址栏左侧的锁 → 摄像头 → 允许，或换 Chrome / Safari 打开本站。';
+  } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+    text = '没找到可用的摄像头（这台设备没有后置摄像头？）。';
+  } else if (name === 'NotReadableError' || /could not start|in use/i.test(m)) {
+    text = '摄像头被别的 App 占用了，先关掉相机 / 视频通话再试。';
+  } else {
+    text = '打不开摄像头（' + (m || '未知原因') + '）。手机请用浏览器打开本站再试。';
+  }
+  scanSetNote(text, true);
+}
+
+function scanOnStream(stream) {
+  scanStarting = false;
+  if (!$('dlg-scan').open) {          // 等权限的工夫用户把弹窗关了
+    try { stream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+    return;
+  }
+  scanStream = stream;
+  scanTrack = stream.getVideoTracks()[0] || null;
+
+  const v = document.createElement('video');
+  v.className = 'scan-video';
+  v.setAttribute('playsinline', '');        // iOS 少了这个属性会强制全屏播放
+  v.setAttribute('webkit-playsinline', '');
+  v.muted = true;                           // 不静音 iOS 直接不给自动播放
+  v.autoplay = true;
+  v.srcObject = stream;
+  $('scan-reader').replaceChildren(v);
+  scanVideo = v;
+  const p = v.play();
+  if (p && p.catch) p.catch(() => {});      // 已在用户手势链上，失败也不耽误出画
+
+  /* 安卓上 getUserMedia 的 Promise resolve 时 videoWidth 常还是 0，直接开循环会空转，
+     所以等真正出画（videoWidth > 0）才点亮角标、起解码。 */
+  let tries = 0;
+  const waitReady = () => {
+    if (scanVideo !== v) return;            // 已 stop / 又起了新流
+    if (v.videoWidth > 0 && v.videoHeight > 0) {
+      const hud = $('scan-hud');
+      if (hud) hud.hidden = false;
+      scanTorchShow(scanTorchSupported());
+      /* 🔴 只在解码器真的就绪时才清提示。原来是无条件清 —— 于是「正在准备扫码组件…」
+         一出来就被抹掉，库还在路上/压根没加载出来时，用户看到的是彻底安静的死界面。 */
+      if (scanDetector || window.jsQR) scanClearNote();
+      scanT0 = Date.now();
+      scanHinted = false;
+      scanRunning = true;
+      scanTick();
+      return;
+    }
+    tries += 1;
+    if (tries > 60) { scanSetNote('摄像头出不了画面，关掉弹窗重开一次试试。', true); return; }
+    setTimeout(waitReady, 50);
+  };
+  waitReady();
 }
 
 function scanStart() {
   if (scanRunning || scanStarting) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    scanSetNote('这个浏览器不能调摄像头。手机请用 Chrome、Edge 或 Safari 打开本站（微信里点开常不给权限）。', true);
+    return;
+  }
   scanStarting = true;
-  loadQrLib((ok) => {
-    scanStarting = false;
-    if (!ok) {
-      $('scan-note').className = 'note warn';
-      $('scan-note').textContent = '扫码组件加载失败（需要联网）。检查网络后关掉这个弹窗再打开一次。';
-      return;
-    }
-    if (!$('dlg-scan').open) return;   // 用户已经把弹窗关了，别再开摄像头
-    try {
-      scanScanner = new Html5Qrcode('scan-reader', {
-        verbose: false,
-        formatsToSupport: [Html5QrcodeSupportedFormats.QR_CODE],
-        /* v3.38：优先用浏览器原生 BarcodeDetector（官方实测：低端安卓每帧 ZXing ~373ms
-         *  vs 原生 ~77ms，「扫好几秒才认出来」的主因就在这一步）。不支持时库自动回落 ZXing。 */
-        experimentalFeatures: { useBarCodeDetectorIfSupported: true },
-      });
-    } catch (e) {
-      $('scan-note').textContent = '初始化失败：' + e.message;
-      return;
-    }
-    scanScanner.start(
-      /* 限分辨率：默认可能请求 1080p 甚至更高，每帧解码像素越多越慢；
-         720p 扫二维码足够，低端机解码成本能降一半以上。 */
-      { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-      /* disableFlip：默认每帧还会再解一次「镜像翻转」，后置摄像头根本不需要 ——
-         关掉直接省一半解码。qrbox 0.6：库只解框内区域，框越小越快，0.6 已够好对准。 */
-      { fps: 10, disableFlip: true, qrbox: (w, h) => {
-          const s = Math.max(180, Math.floor(Math.min(w, h) * 0.6));
-          return { width: s, height: s };
-        } },
-      scanOnSuccess,
-      () => {}   // 每帧没识别到是常态，静默
-    ).then(() => {
-      scanRunning = true;
-      /* 起流要一两秒，用户可能已经按 Esc 关了弹窗 —— 这时 close 事件里的 scanStop
-         还拿不到 scanScanner（当时还在 starting），摄像头会白开着，必须自己收回。 */
-      if (!$('dlg-scan').open) { scanStop(); return; }
-      const hud = $('scan-hud');
-      if (hud) hud.hidden = false;   // 拿不到就只是少个角标，绝不能因此报「摄像头打不开」
-      scanTorchShow(scanTorchSupported());   // 有 torch 能力才亮闪光灯按钮
-    }).catch((err) => {
-      scanRunning = false;
-      scanScanner = null;
-      scanClearReader();
-      $('scan-note').className = 'note warn';
-      /* 只写人话，不再把内部的 TypeError 原文拼给用户看 —— 上一版那条
-         「摄像头打不开（Cannot set properties of null…）」就是这么来的误导。 */
-      const m = String((err && err.message) || err || '');
-      const denied = /permission|denied|NotAllowed|NotFound|no camera|Requested device/i.test(m);
-      $('scan-note').textContent = denied
-        ? '打不开摄像头（没拿到摄像头权限）。手机请用浏览器打开本站再试；电脑要在地址栏左侧允许摄像头。'
-        : '打不开摄像头（' + (m || '未知原因') + '）。手机请用浏览器打开本站再试；电脑要在地址栏左侧允许摄像头。';
-    });
-  });
+  scanSetNote('正在打开摄像头…');
+  scanPrepareDecoder();   // 不阻塞：有原生检测器时立即就绪，要下载 jsQR 时边下边起流
+  navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: {
+      /* 请求 1080p 而不是 720p：源分辨率越高，缩到 1280 解码后越锐利
+         （远处 / 小码更容易解）；解码上限仍是 1280，不会因此变慢。 */
+      facingMode: { ideal: 'environment' },
+      width: { ideal: 1920 },
+      height: { ideal: 1080 },
+    },
+  }).then(scanOnStream, scanOnFail);
 }
+
+/* 点取景框再拉一把播放：iOS 上偶发 0 帧 / 暂停，用户点一下就是合法手势，
+   比「关掉重开」省事。（touchend 也收，避免移动端 300ms 延迟里误触。） */
+(() => {
+  const stage = document.querySelector('.scan-stage');
+  if (!stage) return;
+  const kick = () => {
+    const v = scanVideo;
+    if (!v || !v.paused) return;
+    const p = v.play();
+    if (p && p.catch) p.catch(() => {});
+  };
+  stage.addEventListener('click', kick);
+  stage.addEventListener('touchend', kick, { passive: true });
+})();
+
+/* 提示行在「库加载失败」时是唯一的出口 —— 点它重试（文字里写了「点这一行重试」）。 */
+$('scan-note').addEventListener('click', () => {
+  const n = $('scan-note');
+  if (!n || n.className.indexOf('warn') < 0) return;
+  if (window.jsQR || scanDetector) return;
+  scanLibRetry();
+});
 
 /* 关弹窗（x 按钮 / Esc / 点别处关）一律停摄像头 —— close 事件三条路都会走。 */
 $('dlg-scan').addEventListener('close', scanStop);
@@ -16850,10 +17509,19 @@ async function boot() {
    * 现在首屏已经先铺了本地缓存（seedFirstPaint），再把 refresh 提前到 remoteAutoSync
    * 旁边并行跑：credState 靠上面恢复的 KEY_BOX_EXP 判定，老访客直接查、新访客
    * 等凭证到位后由下面的补查兜底。凭证回来如果「比内存里的新/变了」，再补一次 refresh。 */
+  /* v3.42：先记下「这一轮之前本机有没有可用凭证」。
+     `credBoxPull()` 返回的 `applied` 语义是「服务端有凭证」，跟本机有没有、
+     是不是刚更新过都无关 —— 只要服务端有就恒为 true，所以不能拿它当
+     「刚取到新凭证」用（否则每次冷启动都要弹一次）。 */
+  const credWasMissing = credState().status === 'none';
   const credPromise = remoteAutoSync({ force: credBoxAvailable() || Boolean(sync && sync.syncKey) });
   /* 首屏查询与凭证同步并行：不 await credPromise，先让 refresh 跑起来。
    * refresh 内部第一行 credState() 现在能用恢复后的 exp 判断，不再是必然 none。 */
-  const firstRefresh = refresh({ force: Boolean(sync && sync.ok) });
+  /* v3.42：首屏先读快照（秒级、一个请求），不再自动逐台实时查。
+   * 快照铺不出来（接口挂/无匹配桩）才回退到原来的实时 refresh —— 
+   * 实时查询改为「用户主动刷新」（#refresh 按钮 / 换地址）触发器。 */
+  const snapOk = await paintSnapFirst();
+  const firstRefresh = snapOk ? null : refresh({ force: Boolean(sync && sync.ok) });
   /* ⚡ 2026-11-22：首屏查桩优先级最高，地图低优先级并发加载。
    * 查询（refresh）已在上面先发出，这里紧接着预热地图脚本，但 fetchPriority='low'：
    * 浏览器先喂饱查桩、用间隙下地图，两者并发又不抢带宽。
@@ -16878,7 +17546,11 @@ async function boot() {
   let text = '';
   let bad = false;
   if (merged && merged.applied) {
-    showToast('已取到云端的最新凭证，正在查询…');
+    /* v3.42：本机原本就有可用凭证时，这一轮什么都没变 —— 不弹。
+       只在「原本没有、这轮由服务端确认有了」时说一句，这时它才是新信息。 */
+    if (credWasMissing) {
+      showToast(snapOk ? '已取到云端的最新凭证' : '已取到云端的最新凭证，正在查询…');
+    }
   } else if (merged && merged.message) {
     text = merged.message;
     bad = true;
@@ -16890,7 +17562,7 @@ async function boot() {
   } else if (sync && sync.ok && sync.wantCloud && !getSyncKey()) {
     text = '凭证已导入。再扫一次二维码就能开启自动同步。';
   } else if (sync && sync.ok) {
-    showToast('已导入新凭证，正在查询…');
+    showToast(snapOk ? '已导入新凭证' : '已导入新凭证，正在查询…');
   }
   if (text) paintBanner(text, bad);
 
@@ -16900,8 +17572,12 @@ async function boot() {
   /* v2.60：首屏那一轮 refresh 已经在上面的 credPromise 旁边并行跑起来了。
    * 这里等它收尾，再判断「凭证这一轮有没有真的更新」—— 更新了（比如站长刚换完凭证）
    * 就补一次 force 刷新，让新凭证立刻生效；没更新就让并行跑的那轮结果说话，不再重复查。 */
-  await firstRefresh;
-  if (merged && merged.applied && !(sync && sync.ok)) {
+  if (firstRefresh) await firstRefresh;
+  /* 🔴 v3.42：只有**快照没铺成**时才让「凭证刚换新」补一轮实时查询。
+     首访设备没有本地凭证，`merged.applied` 恒真 —— 原来这一句会在快照铺好
+     之后立刻再跑一轮逐台实时查（首屏省下来的时间又花回去），还把快照来源
+     标记清掉、偏旧提示跟着消失。快照已铺成时，换凭证留给用户点「刷新」。 */
+  if (!snapOk && merged && merged.applied && !(sync && sync.ok)) {
     refresh({ force: true });
   }
 }

@@ -31,12 +31,14 @@
     esbuild 找不到或压缩失败时**原样拷贝**——宁可产物胖，不可线上坏。
 """
 import argparse
+import json
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 
 KIT = Path(__file__).resolve().parent.parent
@@ -107,9 +109,26 @@ HEADERS = """\
 /guide.html
   Cache-Control: no-cache
 
+# 静态脚本长缓存（2026-12-08 v3.49）：这些文件引用时都带 ?v= 版本号，
+# 内容变更必然换号，所以可以放心 immutable。
+# 🔴 故意**不写** `/*.js` 通配 —— 那会连 sw.js（必须回源）、map-key.local.js（换 Key 要快生效）、
+#    sdk/workbuddy-cloud.global.js（引用没带版本号）一起缓存，每一处都是事故。
+/map-amap.js
+  Cache-Control: public, max-age=31536000, immutable
+/map-data.js
+  Cache-Control: public, max-age=31536000, immutable
+# 扫码兜底库 jsQR@1.4.0（自托管，版本固定）：升级时换文件名，别指望刷缓存
+/lib/*
+  Cache-Control: public, max-age=604800
+
 # 高德 Key 文件短缓存（换 Key 后最多 5 分钟生效）
 /map-key.local.js
   Cache-Control: max-age=300
+
+# 版本指纹（2026-11-23）：WB 应用容器拿它判断自带静态副本有没有落后。
+# 🔴 必须 no-cache：一旦被边缘缓存住，容器会一直以为版本一致，给用户看旧版。
+/version.json
+  Cache-Control: no-cache
 
 # 对外设备目录（第三方应用接入用，见 docs/API.md）
 # 内容只在站点改版时变，5 分钟缓存足够；ACAO 放开是为了让网页类应用也能直接 fetch
@@ -275,6 +294,31 @@ def _write_catalog(dest):
           % (len(data["areas"]), data["total"], len(text.encode("utf-8"))))
 
 
+def _write_version(dest):
+    """版本指纹：站点版本 + SW 壳名 + 构建时间，几十字节。
+
+    给 WB 应用（wb-app-site/）的版本守卫用：那边自带一份静态副本，靠这个文件
+    和线上同一份比对，判断本地副本是否落后。不一致就整体切回全透传，
+    宁可慢一点也不能让 WB 入口给用户看旧版。公开无妨。
+    """
+    html = (SITE / "index.html").read_text(encoding="utf-8")
+    m = re.search(r"版本\s*v(\d+(?:\.\d+)+)", html)
+    if not m:
+        raise SystemExit("x 无法从 index.html 提取版本号（页脚 #app-ver）")
+    sw = (SITE / "sw.js").read_text(encoding="utf-8")
+    m2 = re.search(r"campus-pile-v(\d+)", sw)
+    if not m2:
+        raise SystemExit("x 无法从 sw.js 提取缓存壳名")
+    payload = {
+        "v": m.group(1),
+        "shell": "campus-pile-v" + m2.group(1),
+        "built": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    dest.write_text(json.dumps(payload, ensure_ascii=False, separators=(",", ":")) + "\n",
+                    encoding="utf-8", newline="\n")
+    print("版本指纹：version.json v%s / %s" % (payload["v"], payload["shell"]))
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="生成 Cloudflare Pages 部署包")
     ap.add_argument("--full", action="store_true",
@@ -341,6 +385,9 @@ def main(argv=None):
     # 对外设备目录（构建产物，打包时现生成，不从站点目录复制）
     _write_catalog(DIST / "catalog.json")
 
+    # 版本指纹（WB 应用容器的版本守卫用，见 wb-app-site/server.js）
+    _write_version(DIST / "version.json")
+
     # _headers 用 LF 写入（Windows 默认 CRLF 会让 CF 解析异常）
     (DIST / "_headers").write_text(HEADERS, encoding="utf-8", newline="\n")
 
@@ -380,7 +427,7 @@ def main(argv=None):
 
     # 自检：少一个就跑不起来的东西
     must = ["index.html", "map-amap.js", "map-data.js",
-            "map-key.local.js", "sw.js", "catalog.json", "_headers"] + worker_files
+            "map-key.local.js", "sw.js", "catalog.json", "version.json", "_headers"] + worker_files
     missing = [m for m in must if not (DIST / m).exists()]
     if missing:
         print(f"x 缺关键文件：{missing}", file=sys.stderr)

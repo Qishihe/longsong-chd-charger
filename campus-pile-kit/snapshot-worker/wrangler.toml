@@ -41,7 +41,8 @@ PILE_ORIGIN = "https://chd-charge.pages.dev"
 #       槽4 → 5号公寓南 12 + 停车场 3
 #       槽5 → 南院 3号楼南 6 + 3号楼东 6     （v3.33 新增）
 #       槽6 → 南院 7号楼东 9 + 东门 8        （v3.33 新增）
-#   统计另走 STATS_CRON_MINUTES = :04/:25/:46，落在槽 4 上、跳过该槽的分区组。
+#   统计另走 STATS_CRON_MINUTES = :04/:25/:46，落在槽 4 上（v3.42 起统计完
+#   继续刷该槽的 w5/park，不再跳过分区 —— 详见 config.mjs / worker.mjs）。
 #
 # 🔴 加区**不能**开新 cron（免费版 5 条已用满，第 6 条部署不上去）。
 #    做法：往 AREA_CRON_GROUPS 末尾加一组 + 扩 AREA_CRON_MINUTES。

@@ -1,0 +1,349 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>长安大学充电桩空位查询 · 接入说明</title>
+<style>
+  :root{
+    --ink:#1F2421; --ink-2:#4A524D; --ink-3:#7C857F;
+    --line:#E2E6E3; --line-2:#CFD6D1;
+    --card:#FFFFFF; --wash:#F7F9F8;
+    --green:#1D9E75; --green-deep:#0F6E56; --green-soft:#E6F4EF;
+    --amber:#B4740A; --amber-soft:#FDF3E1;
+    --red:#C0392B; --red-soft:#FBEAE8;
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0; padding:32px 20px 64px;
+    background:#EFF2F0; color:var(--ink);
+    font:15px/1.78 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    text-wrap:pretty;
+  }
+  .page{
+    max-width:820px; margin:0 auto; background:var(--card);
+    padding:52px 56px 60px; border-radius:4px;
+    box-shadow:0 1px 2px rgba(0,0,0,.06),0 12px 40px -20px rgba(0,0,0,.18);
+  }
+
+  /* ---------- 页眉 ---------- */
+  .kicker{
+    font-size:12.5px; letter-spacing:.12em; color:var(--green-deep);
+    font-weight:700; margin:0 0 10px;
+  }
+  h1{
+    font-size:29px; line-height:1.32; margin:0 0 6px;
+    letter-spacing:-.4px; font-weight:700;
+  }
+  .sub{font-size:15.5px; color:var(--ink-2); margin:0 0 22px; line-height:1.6}
+  .meta{
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 26px;
+    font-size:13.5px; color:var(--ink-2);
+    border-top:1px solid var(--line); border-bottom:1px solid var(--line);
+    padding:14px 0; margin:0 0 34px;
+  }
+  .meta b{color:var(--ink); font-weight:600}
+  .meta span{display:block}
+
+  /* ---------- 摘要 ---------- */
+  .brief{
+    background:var(--green-soft); border-left:3px solid var(--green);
+    padding:20px 22px; margin:0 0 40px; border-radius:0 6px 6px 0;
+  }
+  .brief h3{
+    font-size:13px; letter-spacing:.1em; color:var(--green-deep);
+    margin:0 0 10px; font-weight:700;
+  }
+  .brief ol{margin:0; padding-left:20px}
+  .brief li{margin:7px 0; line-height:1.72}
+  .brief li b{color:var(--green-deep)}
+
+  /* ---------- 章节 ---------- */
+  h2{
+    font-size:18px; margin:44px 0 0; padding-top:4px;
+    color:var(--green-deep); font-weight:700; letter-spacing:-.1px;
+    line-height:1.4;
+  }
+  h2 .n{
+    display:inline-block; min-width:26px; margin-right:8px;
+    font-size:13px; color:var(--green-deep); vertical-align:2px;
+    font-variant-numeric:tabular-nums;
+  }
+  h2 + .lead{margin:12px 0 0; color:var(--ink-2); font-size:14.5px}
+  h3{font-size:15px; margin:26px 0 8px; font-weight:700}
+  p{margin:12px 0 0}
+  ul,ol{margin:12px 0 0; padding-left:22px}
+  li{margin:7px 0; line-height:1.75}
+  .muted{color:var(--ink-3); font-size:13.5px}
+
+  /* ---------- 表格 ---------- */
+  table{
+    width:100%; border-collapse:collapse; margin:18px 0 0;
+    font-size:14px; line-height:1.62;
+  }
+  th,td{
+    text-align:left; vertical-align:top;
+    padding:10px 12px; border-bottom:1px solid var(--line);
+  }
+  th{
+    font-size:12.5px; letter-spacing:.04em; color:var(--ink-3);
+    font-weight:700; border-bottom:1px solid var(--line-2);
+    background:var(--wash); white-space:nowrap;
+  }
+  td:first-child{color:var(--ink); font-weight:600}
+  tr:last-child td{border-bottom:none}
+
+  /* ---------- 困境卡 ---------- */
+  .trouble{
+    border:1px solid var(--line); border-left:3px solid var(--amber);
+    border-radius:0 6px 6px 0; padding:16px 18px 14px;
+    margin:16px 0 0; background:var(--card);
+    break-inside:avoid; page-break-inside:avoid;
+  }
+  .trouble.sev-1{border-left-color:var(--red); background:linear-gradient(90deg,var(--red-soft) 0,rgba(255,255,255,0) 55%)}
+  .trouble.sev-2{border-left-color:var(--amber)}
+  .trouble.sev-3{border-left-color:var(--line-2)}
+  .trouble h4{
+    margin:0 0 4px; font-size:15.5px; font-weight:700; line-height:1.5;
+    display:flex; align-items:baseline; gap:10px; flex-wrap:wrap;
+  }
+  .tag{
+    font-size:11.5px; font-weight:700; letter-spacing:.04em;
+    padding:1px 7px; border-radius:3px; white-space:nowrap;
+    vertical-align:2px;
+  }
+  .tag.hi{ background:var(--red-soft); color:var(--red); border:1px solid #F0CFCB}
+  .tag.mid{ background:var(--amber-soft); color:var(--amber); border:1px solid #F0E0BE}
+  .tag.low{ background:var(--wash); color:var(--ink-3); border:1px solid var(--line)}
+  .trouble dl{margin:8px 0 0; font-size:14px; line-height:1.75}
+  .trouble dt{
+    float:left; clear:left; width:38px; color:var(--ink-3);
+    font-size:12.5px; font-weight:700; line-height:1.95;
+  }
+  .trouble dd{margin:0 0 5px 44px; color:var(--ink-2)}
+  .trouble dd b{color:var(--ink); font-weight:600}
+  .trouble dd:last-child{margin-bottom:0}
+
+  /* ---------- 提示块 ---------- */
+  .note{
+    background:var(--wash); border:1px solid var(--line);
+    border-radius:6px; padding:14px 16px; margin:18px 0 0;
+    font-size:14px; color:var(--ink-2); line-height:1.72;
+  }
+  .note b{color:var(--ink)}
+  .warn{
+    background:var(--red-soft); border:1px solid #F0CFCB; border-radius:6px;
+    padding:14px 16px; margin:18px 0 0; font-size:14px; line-height:1.72;
+    color:#7A2820;
+  }
+  .warn b{color:#5E1C15}
+
+  code{
+    font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    font-size:12.8px; background:var(--wash); border:1px solid var(--line);
+    border-radius:3px; padding:1px 5px; color:var(--ink);
+  }
+
+  /* ---------- 页脚 ---------- */
+  footer{
+    margin:52px 0 0; padding-top:20px; border-top:1px solid var(--line);
+    font-size:13px; color:var(--ink-3); line-height:1.7;
+  }
+  .print-hint{
+    max-width:820px; margin:0 auto 14px; font-size:13px; color:var(--ink-3);
+    text-align:right;
+  }
+
+  @media (max-width:680px){
+    body{padding:0}
+    .page{padding:28px 20px 40px; border-radius:0; box-shadow:none}
+    h1{font-size:23px}
+    .meta{grid-template-columns:1fr}
+    .trouble dt{float:none; width:auto; display:inline-block; margin-right:8px}
+    .trouble dd{margin-left:0}
+  }
+  @media print{
+    @page{ size:A4; margin:16mm 15mm; }
+    body{background:#fff; padding:0; font-size:10.5pt; line-height:1.62}
+    .page{box-shadow:none; border-radius:0; max-width:none; padding:0}
+    .print-hint{display:none}
+    h2{margin-top:22px}
+    h1{font-size:19pt}
+    table{font-size:9.5pt}
+    /* 纸面上收紧一点行距，避免最后一张卡被挤到下一页留白 */
+    .trouble dl{line-height:1.68}
+    footer{margin-top:24px; padding-top:14px}
+    .trouble,.note,.warn,.brief{break-inside:avoid; page-break-inside:avoid}
+    /* 纸面版整体收紧一档：屏幕版保持原样，只影响打印，避免末页只剩半页留白 */
+    p{margin-top:9px}
+    ul,ol{margin-top:9px}
+    li{margin:4px 0; line-height:1.66}
+    h2{margin-top:18px}
+    h3{margin-top:16px; margin-bottom:5px}
+    /* 标题别落在页尾孤悬：标题后必须跟至少一行内容 */
+    h2,h3{break-after:avoid; page-break-after:avoid}
+    table{margin-top:12px}
+    th,td{padding:7px 11px}
+    .meta{padding:10px 0; margin-bottom:24px}
+    .brief{padding:16px 20px; margin-bottom:26px}
+    .trouble{margin-top:12px; padding:13px 16px 11px}
+    .trouble dl{margin-top:6px}
+    .note,.warn{margin-top:12px; padding:12px 14px}
+    a{color:inherit; text-decoration:none}
+  }
+</style>
+</head>
+<body>
+<div class="print-hint">浏览器 Ctrl / ⌘ + P 可直接存为 PDF（已适配 A4）</div>
+
+<div class="page">
+
+  <p class="kicker">接入说明 · APPLICATION BRIEF</p>
+  <h1>长安大学充电桩空位查询</h1>
+  <p class="sub">一个学生自建的只读查询工具，希望能挂到学校的域名与服务体系统一托管</p>
+
+  <div class="meta">
+    <span><b>申请人</b>　＿＿＿＿＿（学院 / 年级）</span>
+    <span><b>学号</b>　＿＿＿＿＿</span>
+    <span><b>当前地址</b>　chd-charge.pages.dev（唯一入口）</span>
+    <span><b>备用地址</b>　无 · 原临时服务器已于 2026 年 11 月到期下线</span>
+    <span><b>文档版本</b>　v1.1 · 2026-12-07</span>
+    <span><b>对接单位</b>　信息与网络管理处</span>
+  </div>
+
+  <div class="brief">
+    <h3>三句话摘要</h3>
+    <ol>
+      <li><b>它做什么</b>：查渭水、本部北院、本部南院、雁塔、小寨五个校区共 <b>320 台充电桩</b>的实时空位，只读取公开余位，不涉及账号、支付、身份信息。</li>
+      <li><b>它现在为什么撑不住</b>：上游凭证 <b>固定 7 天到期且无法自行续期</b>，全靠一台个人电脑上的定时任务维持；同时全站只有境外 CDN 一个入口，校园网出口抖动时会整页白屏。</li>
+      <li><b>需要学校什么</b>：一个域名（学校已有 <code>*.chd.edu.cn</code> 通配证书，无需新证书）、一段 nginx 配置、一台能跑定时任务的服务器（或一个容器）。<b>不需要经费、不需要新系统、不需要改动任何现有业务。</b></li>
+    </ol>
+  </div>
+
+  <h2><span class="n">01</span>它是什么</h2>
+  <p class="lead">一个纯前端的查询页面，加上一个只读的代理接口。没有数据库存用户信息，没有后台管理系统。</p>
+
+  <table>
+    <tr><th>覆盖范围</th><td>渭水校区 137 台、本部北院 57 台、本部南院 78 台、雁塔校区 26 台、小寨校区 17 台，共 <b>320 台 / 20 个分区</b>（2026-12-07 数据）</td></tr>
+    <tr><th>现有功能</th><td>空位查询、地图可视化、一周使用回顾、个性换肤、设备列表一行一/二台切换、天气提醒、支付宝/微信快捷扫码、充电记录、违停与拔枪登记、断网时可打开上次缓存</td></tr>
+    <tr><th>技术形态</th><td>静态页面（首屏约 550 KB，地图 SDK 另从 CDN 加载）+ 一个无状态查询接口；无用户注册、无登录、无支付</td></tr>
+    <tr><th>数据来源</th><td>学校充电服务商对外的余位接口（住芒 <code>union.zhumanggroup.com</code>、驴充充 <code>appapi.lvcchong.com</code>），与学校「校园生活服务」等平台同源</td></tr>
+    <tr><th>写入行为</th><td>无。查询以批量提交设备编号的形式发起，但<b>不产生订单、不改设备状态、不涉及资金</b></td></tr>
+  </table>
+
+  <div class="note">
+    <b>关于「违停与拔枪登记」这项功能：</b>仅记录车牌号码与次数，用于提醒他人，不采集姓名、电话、照片等任何个人信息；由用户自行登记、自行删除，超过 180 天自动失效。若学校认为该功能不宜保留，可以单独下线，不影响其余功能。
+  </div>
+
+  <h2><span class="n">02</span>目前的困境</h2>
+  <p class="lead">下面每一条都不是「懒得维护」，而是个人开发者身份带来的硬限制。其中第 1 条和第 3 条是这次提出接入的直接原因。</p>
+
+  <div class="trouble sev-1">
+    <h4>凭证每 7 天到期，且不存在合法的无人值守续期路径<span class="tag hi">最要命</span></h4>
+    <dl>
+      <dt>现象</dt><dd>每隔 7 天，全站查询功能会失效一次，页面显示「暂时取不到数据」。</dd>
+      <dt>原因</dt><dd>查询需要一张上游平台（街电 / 竹芒）的访问凭证。该凭证是<b>微信小程序登录态</b>的产物，由微信侧的 code 换取，<b>有效期固定 7 天，没有滑动续期、没有 refresh 接口</b>。我们不是这个小程序的运营方，拿不到 AppID / AppSecret，因此<b>没有任何一条合规、自动的路径可以凭空签出一张新凭证</b>。</dd>
+      <dt>现状</dt><dd>靠一台常年开机的个人电脑维持：装有微信与抓包工具，并注册了一个<b>每 10 分钟运行一次</b>的定时任务。它平时只做一件事 —— 读一下凭证的到期时间，<b>没过期就直接退出</b>；只有发现已过期，才唤起小程序、截获一次新凭证、验证可用后上传。也就是说<b>每 10 分钟「检查」一次，7 天真正「抓取」一次</b>，不是持续轮询上游。之所以不能提前，是因为小程序「缓存里的登录态还能用就不重新登录」，提前唤起签不出新凭证。</dd>
+      <dt>后果</dt><dd>从过期到下一次检查之间最长有 10 分钟空窗，这段期间页面拿到的是失效凭证、查询必然失败（任务排在凌晨，影响可控）。更严重的是：这台电脑关机、休眠、断网、微信掉登录、或系统自动更新重启超过 7 天，凭证就彻底断供 —— 而且<b>只能在那一台机器上恢复</b>，没有任何远程补救手段。</dd>
+    </dl>
+  </div>
+
+  <div class="trouble sev-1">
+    <h4>站点在境外，校园网出口一抖就整页白屏<span class="tag hi">高</span></h4>
+    <dl>
+      <dt>现象</dt><dd>部分时段打开页面长时间空白，切到移动数据后立刻正常。</dd>
+      <dt>原因</dt><dd>站点托管在境外 CDN（Cloudflare Pages）。校园网到该 CDN 的国际链路不稳定，而首屏资源约 550 KB，<b>这段时间全压在一条随时会断的路上</b>。</dd>
+      <dt>后果</dt><dd>越是需要用的时候越打不开，且用户无法判断是网络问题还是工具坏了。目前没有任何校内入口可以绕开这段国际链路。</dd>
+    </dl>
+  </div>
+
+  <div class="trouble sev-1">
+    <h4>唯一的临时备用入口也已到期，现在全站只剩一个境外地址<span class="tag hi">高</span></h4>
+    <dl>
+      <dt>现象</dt><dd>此前还有一个 <code>http://IP</code> 形式的临时入口，2026 年 11 月个人服务器到期后已经下线；现在只有 <code>chd-charge.pages.dev</code> 一个地址。</dd>
+      <dt>原因</dt><dd>境内机房按 Host 头做备案管控：纯 IP 放行，而任何未备案域名在 80 端口返回 403、443 直接重置连接。因此在这类机器上签不下证书，只能 HTTP 裸跑。另外这类个人租用的服务器本身按年计费、随时可能到期。</dd>
+      <dt>后果</dt><dd><b>没有地理与网络上的第二条路</b>：境外 CDN 一抖、或被校园网限速，全站就直接不可用，且无法用「换个地址试试」自救。即便勉强维持 HTTP 备用入口，浏览器在非 HTTPS 环境下<b>不提供加密能力</b>，依赖它的功能（离线缓存、部分本地数据处理）全部失效，微信内打开还会提示不安全 —— 只能算应急，不能算入口。</dd>
+    </dl>
+  </div>
+
+  <div class="trouble sev-2">
+    <h4>地图服务授权绑定单一域名，换入口就退回示意图<span class="tag mid">中</span></h4>
+    <dl>
+      <dt>原因</dt><dd>高德地图的 Key 配置了域名白名单，只放行当前主域名。换到 IP 或其他域名访问时，SDK 直接拒绝加载。</dd>
+      <dt>后果</dt><dd>备用入口下只能显示手绘示意图。接入学校域名后，只需在白名单增加一条即可解决。</dd>
+    </dl>
+  </div>
+
+  <div class="trouble sev-2">
+    <h4>单点维护：一个人、一台机器、没有告警<span class="tag mid">中</span></h4>
+    <dl>
+      <dt>现状</dt><dd>开发、部署、续证、排障全部由一名学生承担；原先临时租用的境内服务器<b>已于 2026 年 11 月到期</b>，没有补位；没有监控与告警，故障往往由用户先发现。</dd>
+      <dt>后果</dt><dd>申请人毕业、考试周、或服务器到期，服务就会中断，且没有交接对象。</dd>
+    </dl>
+  </div>
+
+  <div class="trouble sev-3">
+    <h4>数据口径完全依赖上游，无法保证准确<span class="tag low">已知局限</span></h4>
+    <dl>
+      <dt>说明</dt><dd>余位由服务商平台上报，页面只做转发与展示，<b>不保证与现场完全一致</b>；上游接口限流时会出现短时缺数据。页面上已明确标注「数据仅供参考，以现场为准」。</dd>
+    </dl>
+  </div>
+
+  <h2><span class="n">03</span>接入学校环境后，这些困境如何消失</h2>
+  <p class="lead">绝大多数问题的根源是同一个：<b>没有学校域名与学校服务器</b>。这一条解决后，其余大半会自动消失。</p>
+
+  <table>
+    <tr><th style="width:34%">当前困境</th><th>接入后</th></tr>
+    <tr><td>凭证 7 天断供</td><td>迁移到学校机房常开的服务器上运行定时任务，不再依赖个人电脑开关机；同时可申请由学校与服务商对接正式接口，从根本上取消「抓凭证」这一环节</td></tr>
+    <tr><td>校园网白屏 / 只有境外一个入口</td><td>页面由校内服务器直出，校内访问不再经过国际出口；境外 CDN 退为备份线路，主入口挂了才切</td></tr>
+    <tr><td>备用入口只能 HTTP</td><td><code>*.chd.edu.cn</code> 通配证书现成可用，HTTPS 立即恢复，浏览器功能全部回到正常</td></tr>
+    <tr><td>地图授权受限</td><td>域名固定后，白名单增加一条即可长期稳定</td></tr>
+    <tr><td>无告警、无交接</td><td>纳入学校运维体系，有值班、有监控、有交接</td></tr>
+    <tr><td>个人服务器已到期</td><td>不再需要个人租用任何服务器，成本归零；也不必再为「HTTP 能跑但不能用」的临时入口反复续费</td></tr>
+  </table>
+
+  <h2><span class="n">04</span>两种接入方式</h2>
+  <p class="lead">两种都不需要新证书、不需要新备案、不需要改动任何现有业务系统。技术上我校页面<b>没有使用任何绝对路径资源</b>，挂到子目录下可以直接运行。</p>
+
+  <h3>方案 A：挂到现有域名的子目录</h3>
+  <ul>
+    <li>形式：例如 <code>https://ykt.chd.edu.cn/charge/</code>，由信网处指定具体路径</li>
+    <li>学校需要做：一段 nginx 配置（静态目录 + 接口转发），约 10 行</li>
+    <li>优点：<b>不需要改动小程序后台</b>，也不需要新增 DNS 记录，审批链条最短</li>
+    <li>代价：与现有业务同域，需通过安全审计</li>
+  </ul>
+
+  <h3>方案 B：新开一个子域名</h3>
+  <ul>
+    <li>形式：例如 <code>https://charge.chd.edu.cn</code></li>
+    <li>学校需要做：一条 DNS A/CNAME 记录 + 一份站点配置；证书直接用现有通配证书</li>
+    <li>优点：与生产业务隔离，风险可控，后续如需下线只需删除一条记录</li>
+    <li>代价：若以后要嵌入微信小程序，需在小程序后台新增业务域名（需管理员扫码）</li>
+  </ul>
+
+  <div class="note">
+    <b>我方需要承担的工作：</b>整理发布包（当前约 8 MB 静态产物，其中地图底图与 OCR 资源均为按需加载，首屏只取 550 KB 左右）、提供部署脚本与回滚脚本、编写运维说明、在迁移完成后把境外托管下线。所有源码可交付、可审计。
+  </div>
+
+  <h2><span class="n">05</span>安全与合规承诺</h2>
+  <ul>
+    <li><b>只读</b>：不修改任何设备状态，不产生订单，不涉及资金流转。</li>
+    <li><b>不采集个人信息</b>：没有注册与登录，不收集学号、手机号、位置轨迹；「违停登记」功能仅存车牌号，且可随时整体下线。</li>
+    <li><b>凭证仅用于查询</b>：所用凭证为申请人本人账号的登录态，只用于读取公开余位字段，不共享、不转售、不用于任何其他用途。迁移后建议由学校与服务商协商正式接口，彻底取消该环节。</li>
+    <li><b>可审计</b>：全部代码可交付审查；对外只暴露静态页面与一个只读接口。</li>
+    <li><b>可随时下线</b>：学校提出即可在 10 分钟内撤除，不影响任何现有系统。</li>
+  </ul>
+
+  <h2><span class="n">06</span>回滚与退出</h2>
+  <p>接入过程采用「先并行、后切换」：新入口上线后与现有入口同时存在，观察一周无异常再关闭旧入口。若出现任何问题，删除新增的一条 nginx 配置或一条 DNS 记录即可完全回退，<b>对学校现有系统零残留</b>。</p>
+
+  <footer>
+    <p><b>联系方式</b>　姓名 ＿＿＿＿＿　电话 ＿＿＿＿＿　邮箱 ＿＿＿＿＿　微信 ＿＿＿＿＿</p>
+    <p>本文档所述数据均可现场复核：设备数量取自当前配置（20 个分区 320 台，2026-12-07 核对），凭证机制可在源码 <code>tools/cred_grab.py</code>、<code>tools/cred_autorenew.py</code> 中查证。</p>
+    <p class="muted">2026-12-07 · v1.1（覆盖范围与入口现状更新）</p>
+  </footer>
+
+</div>
+</body>
+</html>

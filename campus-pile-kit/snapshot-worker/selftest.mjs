@@ -55,8 +55,8 @@ function eq(name, actual, expected) {
 
 /* ── 1. 分区表 ─────────────────────────────────────────────────── */
 console.log('\n1. 分区表');
-ok('总量 229 台', PARTITIONS.total === 229, PARTITIONS.total);
-ok('13 个分区（v3.41 南院两区合并）', AREAS.length === 13, AREAS.length);
+ok('总量 320 台（v3.47 小寨 +17）', PARTITIONS.total === 320, PARTITIONS.total);
+ok('20 个分区（v3.47 小寨三处）', AREAS.length === 20, AREAS.length);
 ok(
   '每个区都能被 SCAN_CHUNK 拆成 ≤ 5 批',
   AREAS.every((a) => a.count >= 1 && Math.ceil(a.count / TUNING.SCAN_CHUNK) <= 5),
@@ -78,9 +78,9 @@ ok(
 
 /* ── 2. 时段表 ─────────────────────────────────────────────────── */
 console.log('\n2. 时段表');
-eq('北京 08:00（高峰）间隔 = 420 秒（7 分钟 × 7 槽）', intervalFor(T0), 420);
+eq('北京 08:00（高峰）间隔 = 480 秒（8 分钟 × 8 槽）', intervalFor(T0), 480);
 eq('北京 03:00（深夜）间隔 = 3600 秒', intervalFor(T0 + 3 * 3600 - 8 * 3600), 3600);
-ok('高峰档每 7 分钟一跳（每小时 9 跳）', [0, 7, 14, 21, 28, 35, 42, 49, 56].every((m) => shouldRunAt(T0 + m * 60, 0)));
+ok('高峰档每 8 分钟一跳（每小时 8 跳）', [0, 8, 16, 24, 32, 40, 48, 56].every((m) => shouldRunAt(T0 + m * 60, 0)));
 ok('高峰档 :01 不跑', shouldRunAt(T0 + 60, 0) === false);
 ok('深夜档只有整点跑', shouldRunAt(T0 - 8 * 3600 + 3 * 3600, 0) === true);
 ok('深夜档 :05 不跑', shouldRunAt(T0 - 8 * 3600 + 3 * 3600 + 300, 0) === false);
@@ -117,17 +117,17 @@ console.log('\n2b. 配置一致性');
   /* 🔴 v2.99：五条 cron 收成一条主时钟。wrangler.toml 与 config.mjs
      仍然没有任何代码上的联系，这条断言直接读文件比对，防止两处漂移。 */
   eq('wrangler.toml 里只有一条主时钟', tomlCrons, ['* * * * *']);
-  eq('7 个槽位都在 AREA_CRON_MINUTES 里', AREA_CRON_MINUTES, [0, 1, 2, 3, 4, 5, 6]);
+  eq('8 个槽位都在 AREA_CRON_MINUTES 里', AREA_CRON_MINUTES, [0, 1, 2, 3, 4, 5, 6, 7]);
   /* 统计不再靠 cron 表达式区分，改由 worker.mjs 按分钟判断。 */
   eq('统计每小时三跳', STATS_CRON_MINUTES.length, 3);
   eq(
-    '统计分钟都落在第 5 槽（分钟 % 7 === 4）',
-    STATS_CRON_MINUTES.filter((m) => m % 7 !== 4),
+    '统计分钟都落在第 5 槽（分钟 % 8 === 4）',
+    STATS_CRON_MINUTES.filter((m) => m % 8 !== 4),
     [],
   );
   ok(
     '统计分钟会跳过第 5 槽的分区组（worker.mjs 主时钟分支）',
-    STATS_CRON_MINUTES.every((m) => AREA_CRON_MINUTES[m % 7] === 4),
+    STATS_CRON_MINUTES.every((m) => AREA_CRON_MINUTES[m % 8] === 4),
     `stats=:${STATS_CRON_MINUTES.join('/')} 槽=${AREA_CRON_MINUTES.join('/')}`,
   );
   /* 🔴 分区组（v2.65）：一跳可以刷多个区，但每个区**必须刚好被排到一次**。
@@ -136,10 +136,18 @@ console.log('\n2b. 配置一致性');
   const grouped = AREA_CRON_GROUPS.flat();
   eq('每个分区都排进了某一跳（不多不少）', [...grouped].sort(), AREAS.map((a) => a.key).sort());
   eq('分区组数与分区 cron 数一致', AREA_CRON_GROUPS.length, AREA_CRON_MINUTES.length);
+  /* v3.47：7号楼拆成 n7(二区 9) + n7b(三区 14)，第 7 槽连同 ndoor(8) 共 3 区。
+     17 区 / 8 槽数学上必有一槽 3 区；台数与拆区前的 n7(23)+ndoor(8)=31 完全一致，
+     扫描量不变，所以放宽到 3 区，但下面把该槽台数钉死，真正的硬约束是台数不是区数。 */
   eq(
-    '一跳最多两个区',
+    '一跳最多三个区（v3.47 起 n7/n7b/ndoor、b20/wuye/xza、n3se/hongyuan1/xzb、gonglunan/n9/xzc 都是 3 区）',
     Math.max(...AREA_CRON_GROUPS.map((g) => g.length)),
-    2,
+    3,
+  );
+  eq(
+    '第 7 槽台数仍是 31（与拆区前 23+8 一致，扫描量没涨）',
+    AREA_CRON_GROUPS[6].reduce((n, k) => n + AREAS.find((a) => a.key === k).ids.length, 0),
+    31,
   );
   eq(
     '住宅与朝晖同一跳（v2.76 重排：把 :03 让给北院）',
@@ -171,8 +179,16 @@ console.log('\n2b. 配置一致性');
     ['w5', 'park'],
   );
   eq('第 5 槽仍是 w5/park（统计占的就是这一槽）', AREA_CRON_GROUPS[4], ['w5', 'park']);
-  /* v3.33：南院两组接在末位。槽位按下标取，插到中间会把老组的分钟全错位。 */
-  eq('第 6、7 槽是本部南院（v3.33 扩槽 / v3.41 合并）', AREA_CRON_GROUPS.slice(5), [['n3se'], ['n7', 'ndoor']]);
+  /* v3.33：南院两组接在末位。槽位按下标取，插到中间会把老组的分钟全错位。
+     v3.47：小寨 17 台（xzb 3 / xza 9 / xzc 5）**拆进三个已有的跳**，不扩第 9 槽
+     —— 扩槽要动 MIN_INTERVAL_MIN 与统计分钟，全站刷新周期会被这 17 台拖慢。 */
+  eq('第 6、7、8 槽（南院三组 + 公路学院南与9号楼）', AREA_CRON_GROUPS.slice(5), [['n3se', 'hongyuan1', 'xzb'], ['n7', 'n7b', 'ndoor'], ['gonglunan', 'n9', 'xzc']]);
+  /* 小寨三个区各在不同跳：分散是为了不把任何一跳顶到 4 区 / 70 台以上。 */
+  eq(
+    '小寨三区分在不同跳（v3.47）',
+    ['xzb', 'xza', 'xzc'].map((k) => AREA_CRON_GROUPS.findIndex((g) => g.includes(k))),
+    [5, 2, 7],
+  );
 
   /* 在飞判定窗口必须盖得住最坏的一轮扫描，否则自己就会叠。 */
   ok(
@@ -200,8 +216,8 @@ console.log('\n3. 一轮全量');
   eq('北门台数 = 37', snap.piles, 37);
   eq('北门端口总数 = 148', snap.total, 148);
   ok('北门空闲端口在 0–148 之间', snap.free >= 0 && snap.free <= 148, snap.free);
-  eq('北门 interval = 420（7 分钟档）', snap.interval, 420);
-  eq('北门 next = at + 420', snap.next, snap.at + 420);
+  eq('北门 interval = 480（8 分钟档）', snap.interval, 480);
+  eq('北门 next = at + 480', snap.next, snap.at + 480);
   eq('北门 error = null', snap.error, null);
   ok('北门 used_pct 在 0–100 之间', snap.used_pct >= 0 && snap.used_pct <= 100, snap.used_pct);
   ok('每区扫描次数 = 该区台数', scanner.count === AREAS.reduce((s, a) => s + a.count, 0), scanner.count);
@@ -919,10 +935,10 @@ console.log('\n11. Worker 入口');
     Date.now = () => (T0 + 120) * 1000; // 北京 08:02，偏移 2 的那一跳
     await mod.default.scheduled({ cron: '2-59/5 * * * *' }, env, ctx);
     eq(
-      '偏移 2 → 刷 20号楼 + 物业',
+      '偏移 2 → 刷 20号楼 + 物业 + 小寨食堂西北（v3.47 并进这一跳）',
       bucket.businessKeys(),
       ['snap/b20.json', 'snap/beimen.json', 'snap/chaohui.json',
-        'snap/tushuguan.json', 'snap/wuye.json', 'snap/zhu.json'],
+        'snap/tushuguan.json', 'snap/wuye.json', 'snap/xza.json', 'snap/zhu.json'],
     );
     const wuye = await readJson(bucket, KEYS.snap('wuye'));
     eq('偏移 2 里的物业 12 台', wuye && wuye.piles, 12);
@@ -948,27 +964,35 @@ console.log('\n11. Worker 入口');
     /* v3.33 主时钟：分钟 % 7 === 4 取第 5 槽（w5 12 + park 3 = 15 台）。
        ⚠️ 不能用 :04 做样例了 —— 那个分钟现在是统计点（STATS_CRON_MINUTES），
           主时钟分支会先去跑统计并 return，一整个区都扫不到。
-          取 :11（11 % 7 = 4）才是干净的「纯分区」那一跳。
+          取 :12（12 % 8 = 4）才是干净的「纯分区」那一跳。
        🔴 必须带 scheduledTime —— 主时钟靠「计划时刻的分钟」取槽，
           不带的话回落 Date.now()，测试里那个固定时刻是 :01，会取到第 1 槽。 */
     scanner.reset();
-    const mc11 = (T0 + 11 * 60) * 1000;            // UTC 00:11
-    Date.now = () => mc11;
+    const mc12 = (T0 + 12 * 60) * 1000;            // UTC 00:12
+    Date.now = () => mc12;
     await mod.default.scheduled(
-      { cron: '* * * * *', scheduledTime: mc11 }, env, ctx);
-    eq('主时钟 :11 → 第 5 槽刷 15 台', scanner.count, 15);
-    ok('主时钟 :11 写出 w5 / park 两份快照',
+      { cron: '* * * * *', scheduledTime: mc12 }, env, ctx);
+    eq('主时钟 :12 → 第 5 槽刷 15 台', scanner.count, 15);
+    ok('主时钟 :12 写出 w5 / park 两份快照',
       (await readJson(bucket, KEYS.snap('w5'))) !== null
         && (await readJson(bucket, KEYS.snap('park'))) !== null);
-    /* 统计分钟（:04）主时钟直接跑统计，不扫分区 —— 第 5 槽每小时少 3 次，
-       但不会把分区刷新和统计揉进同一分钟的 CPU 预算里。 */
+    /* v3.42 修复：统计分钟不再整跳 return —— 统计完继续跑这一槽的 w5/park。
+       🔴 用 :28（28 % 8 = 4，且在 STATS_CRON_MINUTES=[4,28,52] 里）而不是 :04：
+          :04 排在 :11 之前、快照 at 还在"未来"，fresh 门槛（120s）会把分区刷新
+          跳掉，测不出 fall-through。:28 比 :12 晚 16 分钟，w5/park 快照已过期，
+          会真正重扫 —— 这条断言守住「统计分钟不再扔掉分区刷新」这个修复。 */
     scanner.reset();
-    const mc4 = (T0 + 4 * 60) * 1000;              // UTC 00:04
-    Date.now = () => mc4;
+    const mc28 = (T0 + 28 * 60) * 1000;            // UTC 00:28，统计分钟
+    Date.now = () => mc28;
     await mod.default.scheduled(
-      { cron: '* * * * *', scheduledTime: mc4 }, env, ctx);
-    eq('主时钟 :04 跑统计、不扫任何分区', scanner.count, 0);
-    ok('主时钟 :04 写出统计点', (await readJson(bucket, KEYS.stats())) !== null);
+      { cron: '* * * * *', scheduledTime: mc28 }, env, ctx);
+    eq('主时钟 :28 跑统计 + 继续刷 w5/park 15 台', scanner.count, 15);
+    ok('主时钟 :28 写出统计点', (await readJson(bucket, KEYS.stats())) !== null);
+    /* 旧格式统计 cron（`N,M,K * * * *`）没有"槽"语义，仍只跑统计、不扫分区。 */
+    scanner.reset();
+    Date.now = () => mc25;
+    await mod.default.scheduled({ cron: '4,28,52 * * * *' }, env, ctx);
+    eq('旧统计 cron 只跑统计、不扫分区', scanner.count, 0);
     /* v3.33 新增：分钟 % 7 === 5 / 6 必须真的落到南院两组上 ——
        这条是「扩槽只改了数组、忘了改取模」那个坑的唯一守卫。 */
     scanner.reset();
@@ -976,16 +1000,36 @@ console.log('\n11. Worker 入口');
     Date.now = () => mc5;
     await mod.default.scheduled(
       { cron: '* * * * *', scheduledTime: mc5 }, env, ctx);
-    eq('主时钟 :05 → 第 6 槽刷南院 12 台', scanner.count, 12);
-    /* v3.41：3号楼南 + 3号楼东 合并成一个分区 n3se，第 6 槽只剩一份快照。 */
+    eq('主时钟 :05 → 第 6 槽刷南院 12 台 + 鸿远1区 24 台 + 小寨食堂北 3 台', scanner.count, 39);
+    /* v3.41：3号楼南 + 3号楼东 合并成一个分区 n3se，第 6 槽只剩一份快照。
+       v3.44：鸿远1区并进第 6 槽，两个区各写各的快照。
+       v3.47：小寨「食堂北」3 台并进来，三份快照各写各的。 */
     ok('主时钟 :05 写出 n3se 一份快照',
       (await readJson(bucket, KEYS.snap('n3se'))) !== null);
+    ok('主时钟 :05 写出 hongyuan1 一份快照',
+      (await readJson(bucket, KEYS.snap('hongyuan1'))) !== null);
+    ok('主时钟 :05 写出 xzb 一份快照',
+      (await readJson(bucket, KEYS.snap('xzb'))) !== null);
     scanner.reset();
     const mc6 = (T0 + 6 * 60) * 1000;              // UTC 00:06 → 槽 6
     Date.now = () => mc6;
     await mod.default.scheduled(
       { cron: '* * * * *', scheduledTime: mc6 }, env, ctx);
-    eq('主时钟 :06 → 第 7 槽刷南院 17 台', scanner.count, 17);
+    eq('主时钟 :06 → 第 7 槽刷南院 31 台（二区9+三区14+东门8）', scanner.count, 31);
+    /* v3.45：分钟 % 8 === 7 落到第 8 槽（公路学院南 24 台）。
+       v3.46：9号楼 12 台并进这一槽，24 + 12 = 36 台 / 3 批，槽位数不变。 */
+    scanner.reset();
+    const mc7 = (T0 + 7 * 60) * 1000;             // UTC 00:07 → 槽 7
+    Date.now = () => mc7;
+    await mod.default.scheduled(
+      { cron: '* * * * *', scheduledTime: mc7 }, env, ctx);
+    eq('主时钟 :07 → 第 8 槽刷公路学院南 + 9号楼 + 小寨南门北 41 台', scanner.count, 41);
+    ok('主时钟 :07 写出 gonglunan 一份快照',
+      (await readJson(bucket, KEYS.snap('gonglunan'))) !== null);
+    ok('主时钟 :07 写出 n9 一份快照',
+      (await readJson(bucket, KEYS.snap('n9'))) !== null);
+    ok('主时钟 :07 写出 xzc 一份快照（v3.47 小寨南门北 5 台）',
+      (await readJson(bucket, KEYS.snap('xzc'))) !== null);
     Date.now = () => at;
 
     /* 不硬编码快照数：前面的用例会陆续把各槽的分区写进 bucket，
@@ -1017,7 +1061,7 @@ console.log('\n11. Worker 入口');
 
     const r3 = await mod.default.fetch(new Request('https://x/api/snap?area=all', { headers }), env);
     const b3 = await r3.json();
-    eq('/api/snap?area=all 汇总（13 个区）', b3.summary.areas, 13);
+    eq('/api/snap?area=all 汇总（20 个区）', b3.summary.areas, 20);
     eq('总览不传 refresh 时没有提示', b3.refresh_ignored, null);
     ok('总览会指认最旧的那个区', typeof b3.oldest_key === 'string', b3.oldest_key);
 

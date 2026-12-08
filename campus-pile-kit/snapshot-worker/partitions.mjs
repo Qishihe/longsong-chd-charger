@@ -13,7 +13,7 @@ export const PARTITIONS = {
   "schema": 2,
   "source": "chd-charge/index.html#DEFAULT_DEVICES",
   "generator": "tools/gen_snapshot_partitions.py",
-  "total": 229,
+  "total": 320,
   "subrequestLimit": 50,
   "areas": [
     {
@@ -319,8 +319,8 @@ export const PARTITIONS = {
     },
     {
       "key": "n7",
-      "name": "7号楼东",
-      "location": "南院-7号楼",
+      "name": "二区7号楼",
+      "location": "南院-二区7号楼",
       "ids": [
         "PILE0213",
         "PILE0214",
@@ -333,6 +333,48 @@ export const PARTITIONS = {
         "PILE0221"
       ],
       "count": 9
+    },
+    {
+      "key": "n7b",
+      "name": "三区7号楼",
+      "location": "南院-三区7号楼",
+      "ids": [
+        "PILE0278",
+        "PILE0279",
+        "PILE0280",
+        "PILE0281",
+        "PILE0282",
+        "PILE0283",
+        "PILE0284",
+        "PILE0285",
+        "PILE0286",
+        "PILE0287",
+        "PILE0288",
+        "PILE0289",
+        "PILE0290",
+        "PILE0291"
+      ],
+      "count": 14
+    },
+    {
+      "key": "n9",
+      "name": "9号楼",
+      "location": "南院-9号楼",
+      "ids": [
+        "PILE0292",
+        "PILE0293",
+        "PILE0294",
+        "PILE0295",
+        "PILE0296",
+        "PILE0297",
+        "PILE0298",
+        "PILE0299",
+        "PILE0300",
+        "PILE0301",
+        "PILE0302",
+        "PILE0303"
+      ],
+      "count": 12
     },
     {
       "key": "ndoor",
@@ -349,6 +391,111 @@ export const PARTITIONS = {
         "PILE0229"
       ],
       "count": 8
+    },
+    {
+      "key": "gonglunan",
+      "name": "公路学院南",
+      "location": "渭水-公路学院南",
+      "ids": [
+        "PILE0230",
+        "PILE0231",
+        "PILE0232",
+        "PILE0233",
+        "PILE0234",
+        "PILE0235",
+        "PILE0236",
+        "PILE0237",
+        "PILE0238",
+        "PILE0239",
+        "PILE0240",
+        "PILE0241",
+        "PILE0242",
+        "PILE0243",
+        "PILE0244",
+        "PILE0245",
+        "PILE0246",
+        "PILE0247",
+        "PILE0248",
+        "PILE0249",
+        "PILE0250",
+        "PILE0251",
+        "PILE0252",
+        "PILE0253"
+      ],
+      "count": 24
+    },
+    {
+      "key": "hongyuan1",
+      "name": "鸿远1区",
+      "location": "渭水-鸿远1区",
+      "ids": [
+        "PILE0254",
+        "PILE0255",
+        "PILE0256",
+        "PILE0257",
+        "PILE0258",
+        "PILE0259",
+        "PILE0260",
+        "PILE0261",
+        "PILE0262",
+        "PILE0263",
+        "PILE0264",
+        "PILE0265",
+        "PILE0266",
+        "PILE0267",
+        "PILE0268",
+        "PILE0269",
+        "PILE0270",
+        "PILE0271",
+        "PILE0272",
+        "PILE0273",
+        "PILE0274",
+        "PILE0275",
+        "PILE0276",
+        "PILE0277"
+      ],
+      "count": 24
+    },
+    {
+      "key": "xzb",
+      "name": "学生食堂北",
+      "location": "小寨-学生食堂北",
+      "ids": [
+        "PILE0313",
+        "PILE0314",
+        "PILE0315"
+      ],
+      "count": 3
+    },
+    {
+      "key": "xza",
+      "name": "学生食堂西北",
+      "location": "小寨-学生食堂西北",
+      "ids": [
+        "PILE0304",
+        "PILE0305",
+        "PILE0306",
+        "PILE0307",
+        "PILE0308",
+        "PILE0309",
+        "PILE0310",
+        "PILE0311",
+        "PILE0312"
+      ],
+      "count": 9
+    },
+    {
+      "key": "xzc",
+      "name": "南门北",
+      "location": "小寨-南门北",
+      "ids": [
+        "PILE0316",
+        "PILE0317",
+        "PILE0318",
+        "PILE0319",
+        "PILE0320"
+      ],
+      "count": 5
     }
   ]
 };

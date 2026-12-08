@@ -739,8 +739,14 @@ const SNAP_ORIGIN = 'https://chd-snap.203147001.workers.dev';
 
 async function proxySnap(path, url, env) {
   const base = String(env.SNAP_ORIGIN || SNAP_ORIGIN).replace(/\/+$/, '');
-  /* 统计点每小时才一个，5 分钟缓存足够新；快照是分钟级，60 秒。 */
-  const ttl = path === '/api/stats' ? 300 : 60;
+  /* v3.49（2026-12-08）：`/api/snap?area=all` 的只读请求也读穿（20 秒）。
+   * 它不触发刷新、不返回瞬态，数据本身就是分钟级；`?refresh=1` 才是真的瞬态，绝不缓存。
+   * 🔴 缓存键必须带 area —— 原键只有 `url.origin + path`，不同分区会互相串。 */
+  const snapArea = url.searchParams.get('area') || '';
+  const snapReadAll = path === '/api/snap' && snapArea === 'all'
+    && url.searchParams.get('refresh') !== '1';
+  /* 统计点每小时才一个，5 分钟缓存足够新；快照是分钟级，60 秒（只读全量走 20 秒）。 */
+  const ttl = path === '/api/stats' ? 300 : (snapReadAll ? 20 : 60);
   const headers = (cache) => ({
     'content-type': 'application/json; charset=utf-8',
     'cache-control': cache,
@@ -753,10 +759,11 @@ async function proxySnap(path, url, env) {
    * 同一数据中心的访客共享一份，TTL 与响应头一致（300 秒）。用 {at, body} 包一层自己
    * 判年龄，不依赖 Cache API 是否认 max-age 过期。
    * 🔴 /api/snap 绝不读穿：它可能是 refreshing/inflight 瞬态，缓存会把转圈钉住。 */
-  const statsRead = path === '/api/stats';
+  /* statsRead 现在表示「这条路径走读穿」，名字保留是为了不动下面的 put 分支。 */
+  const statsRead = path === '/api/stats' || snapReadAll;
   let statKey = null;
   if (statsRead) {
-    statKey = new Request(url.origin + path, { method: 'GET' });
+    statKey = new Request(url.origin + path + (snapReadAll ? '?area=all' : ''), { method: 'GET' });
     try {
       const hit = await caches.default.match(statKey);
       if (hit) {

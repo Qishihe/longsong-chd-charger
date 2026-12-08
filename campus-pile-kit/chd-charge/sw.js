@@ -10,6 +10,10 @@
    只改 install 里的逻辑、不动这个名字，**已装用户的旧壳不会重来一遍** ✗
    v88 → v89（2026-10-22：SHELL 补 map-data.js + addAll 改逐条 add）
    v90 → v91（2026-10-22：fetch 里排除 /api/**，否则凭证信箱会被缓存钉死）
+   v296 → v297（2026-12-08 v3.50：/api/snap 开一个**极窄**的口子做 SWR ——
+                  只认 `?area=<区>` 的 GET、排除 refresh=1、只存 ok 且 areas 为数组的完整响应。
+                  60 秒内纯回放（零请求）、5 分钟内 stale-while-revalidate、
+                  超过 5 分钟退回网络优先。**不碰 /api/cred 与 /api/pile** ✗）
    v91 → v92（2026-10-23：两版都上了首屏预渲染 + 刷新按钮不再禁用，HTML 变了要换壳）
    v99 → v100（v2.10：Worker 并发池）
    v100 → v101（2026-10-25：SHELL 里的 map-data.js 从旧版本号跟到 `?v=164`
@@ -436,7 +440,10 @@
    K_GEO 与 map-data 的 line 都变了，不换壳旧壳会继续用缓存的旧点位。 */
 /* v274 → v275（2026-11-22 v3.41）：南院「3号楼南」+「3号楼东」合并成「3号楼东南」（12 台、编号改 S/E）。
    设备清单、地图落点、页签、地图取景框全变了，不换壳旧页面会继续用两个地址 + N/M 编号。 */
-const CACHE = 'campus-pile-v275';
+/* v289 → v290（2026-11-29 v3.46 勘误）：9号楼 J-10/11/12 三台原先写成同一坐标，
+   地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
+   页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
+const CACHE = 'campus-pile-v297';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，
@@ -446,6 +453,26 @@ const CACHE = 'campus-pile-v275';
  *    也不会清掉 SDK 缓存，真正做到「第一次缓存、以后一直快」。SDK 的 URL 固定带 ?v=2.0，
  *    高德升级 SDK 时内容变了但 URL 不变 → 靠下面的 stale-while-revalidate 后台换新。 */
 const SDK_CACHE = 'campus-pile-amapsdk';
+/* v3.50（2026-12-08）：首屏快照 `/api/snap?area=all` 的缓存桶。
+ *
+ * 🔴 这个文件开头那句「空位数据一律不缓存 —— 缓存空位等于骗人」依然是最高原则。
+ *    所以这里不是「把空位缓存住」，而是**把缓存的新鲜度卡死的三级窗口**：
+ *
+ *      ① ≤ 60 秒   → 纯回放，连网络都不发（0 ms）        ← 切 tab 回来、返回上一页
+ *      ② ≤ 5 分钟  → stale-while-revalidate（先给旧的，后台换新）
+ *      ③ > 5 分钟  → 网络优先，压根不用缓存（等价于没有这层缓存）
+ *
+ *    为什么 5 分钟是这个上限：上游快照本身就是「20 区轮流刷、约 5 分钟一轮」，
+ *    比它还旧的缓存没有任何信息价值，拿它去糊用户才是真的骗人。
+ *    页面侧另有 `SNAP_STALE_MS = 30 分钟` 的偏旧标记与「更新时间 x 分钟前」副标题，
+ *    两层各自独立，谁都不靠对方兜底。
+ *
+ * 🔴 桶名**不带版本号**（与 SDK_CACHE 同理）：换壳时不清空，否则每次发版后
+ *    第一个访客都得白等一次网络。陈旧由上面的三级窗口兜，不靠清桶。
+ * 🔴 activate 的清桶白名单必须同时放行它 —— 漏了就等于每次换壳清空一次。 */
+const SNAP_CACHE = 'campus-pile-snap';
+const SNAP_FRESH_MS = 60 * 1000;        // ① 纯回放窗口
+const SNAP_MAX_MS = 5 * 60 * 1000;      // ③ 超过它就不用缓存
 const SHELL = [
   /* v2.86：`'./'` 删了。线上实测 `/` 与 `/index.html` 返回的字节完全相同（md5 一致），
      而 fetch 拦截只把 `'./index.html'` 当主 key，`'./'` 只是回退链的第二顺位 ——
@@ -475,7 +502,7 @@ const SHELL = [
      `mapAreaOf()` 与 `arcArea` 落到**同一个兜底值**，判据恒真，
      朝晖弧于是多画 20号楼(E-*) 与物流(W-*) 的桩（74 个点、24 个重合槽）✗
      （修好后应为 38 个节点 = 36 点 + 2 弧线） */
-  './map-data.js?v=186',
+  './map-data.js?v=191',
 ];
 
 self.addEventListener('install', (event) => {
@@ -507,7 +534,9 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SDK_CACHE).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys
+        .filter((k) => k !== CACHE && k !== SDK_CACHE && k !== SNAP_CACHE)
+        .map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
@@ -551,6 +580,79 @@ function offlinePage() {
   );
 }
 
+/* v3.50：`/api/snap` 只读快照的 stale-while-revalidate。
+ *
+ * 命中条件**极窄**，四条缺一不可：
+ *   1. pathname 正好是 `/api/snap`
+ *   2. 有 `area` 参数（`area=all` 是唯一真实调用，但单区也一并认）
+ *   3. **没有 `refresh=1`** —— 那是用户点「强制刷新」时真去扫上游的瞬态请求
+ *      （Worker 侧 22 秒超时、会返回 refreshing/inflight），缓存它等于把转圈钉死 ✗
+ *   4. 上游返回 `ok === true`、无 `error`、`areas` 是数组 —— 降级态
+ *      （`snapshot_unavailable`）绝不能进桶，否则一次上游抖动会糊住后面所有人 ✗
+ *
+ * 缓存键归一到 `?area=<区>`：把 `t=` / `probe=` 这类噪声参数丢掉，
+ * 否则同一份数据会在桶里堆成 N 份，还各自算各自的年龄。
+ *
+ * 返回值 = 是否已接管（true 时调用方直接 return，不再走「/api/** 一律直连」那条）。
+ * 任何一步出错都当没接管，退回直连 —— 这层只是加速，不能变成新的故障点。 */
+function serveSnapRequest(event, request, url) {
+  if (url.pathname !== '/api/snap') return false;
+  if (url.searchParams.get('refresh') === '1') return false;
+  const area = url.searchParams.get('area');
+  if (!area) return false;
+
+  const key = new Request(url.origin + '/api/snap?area=' + encodeURIComponent(area), { method: 'GET' });
+
+  event.respondWith((async () => {
+    let cache = null;
+    try { cache = await caches.open(SNAP_CACHE); } catch (e) { return fetch(request); }
+
+    /* 拉网络 + 校验 + 落桶。注意：**校验与落桶都在后台跑**，绝不 await，
+       否则「先给缓存」就变成「等落完桶再给」，等于没做 SWR。 */
+    const fetchAndStore = () => fetch(request).then((resp) => {
+      if (!resp || !resp.ok) return resp;
+      resp.clone().json().then((d) => {
+        if (!d || d.ok !== true || d.error || !Array.isArray(d.areas)) return null;
+        return cache.put(key, new Response(JSON.stringify(d), {
+          status: 200,
+          statusText: 'OK',
+          headers: {
+            'content-type': 'application/json; charset=utf-8',
+            /* 自己记一笔入库时间：Cache API 不会自动过期，年龄得自己算。
+               也**不能**用 body 里的 snapshot.at —— 那是「上游抓取时刻」，
+               跟「我们什么时候存下来的」是两件事，混用会把 5 分钟窗口算歪。 */
+            'x-cpk-stored-at': String(Date.now()),
+          },
+        })).catch(() => {});
+      }).catch(() => {});
+      return resp;
+    });
+
+    const hit = await cache.match(key).catch(() => null);
+    if (!hit) return fetchAndStore();            // 没缓存：老实等网络
+
+    let age = Infinity;
+    try {
+      const storedAt = Number(hit.headers.get('x-cpk-stored-at')) || 0;
+      if (storedAt > 0) age = Date.now() - storedAt;
+    } catch (e) { age = Infinity; }
+
+    /* ① 60 秒内：连网络都不发，纯本地回放 */
+    if (age <= SNAP_FRESH_MS) return hit;
+
+    /* ② 5 分钟内：先给旧的，后台换新（写桶失败不影响本次） */
+    if (age <= SNAP_MAX_MS) {
+      fetchAndStore().catch(() => {});
+      return hit;
+    }
+
+    /* ③ 超过 5 分钟：比上游本身还旧，没有价值 —— 走网络；
+       网络失败才退回这份旧的（有总比骨架屏强，且页面会显示它的时间） */
+    return fetchAndStore().catch(() => hit);
+  })());
+  return true;
+}
+
 /* v3.38：跨域 <script src> 通用「缓存优先 + 后台更新」。
  * 跨域 no-cors 响应 type='opaque'、resp.ok 恒为 false，要按 opaque 放行才写得进桶
  * （若按 resp.ok 过滤就永远不写桶 —— 高德那版第一次实测就踩过：fromSW=Y 但桶 0 条）；
@@ -591,11 +693,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  /* v3.38：扫码库 html5-qrcode@2.3.8 也吃同一套缓存。
-   * 之前 SW 对跨域一律直连 → 每次刷新后首次打开扫码都要重下 ~300KB（gzip ~90KB），
-   * 这是「打开扫码慢」的主要一段。只命中这一条固定版本 URL，别误伤同 CDN 的其它脚本。 */
+  /* 扫码兜底库 jsQR@1.4.0 吃同一套缓存（v3.44 起用，html5-qrcode 已不用）。
+   * 它只在不支持 BarcodeDetector 的浏览器上下载（gzip 约 45KB），但下过就该留住 ——
+   * 校园网第一次刷新后重下会明显拖慢打开扫码。
+   * 只命中这一条固定版本 URL，别误伤同 CDN 的其它脚本。 */
   if ((url.hostname === 'cdn.jsdelivr.net' || url.hostname === 'unpkg.com')
-      && /\/html5-qrcode@2\.3\.8\/html5-qrcode(\.min)?\.js$/.test(url.pathname)) {
+      && /\/jsqr@1\.4\.0\/dist\/jsQR(\.min)?\.js$/.test(url.pathname)) {
     serveScriptCacheFirst(event, request);
     return;
   }
@@ -610,7 +713,12 @@ self.addEventListener('fetch', (event) => {
      这条是同一条原则的第二次踩点 —— 静态资源走的是「缓存优先 + 后台更新」，
      一旦把 /api/cred 也缓存了，手机会**永远读到第一份密文**，
      站长每周换凭证等于白换，而且没有任何报错信号 ✗ */
-  if (url.pathname.indexOf('/api/') === 0) return;
+  if (url.pathname.indexOf('/api/') === 0) {
+    /* v3.50：唯一例外 —— 只读快照。命中条件见 serveSnapRequest 上方注释，
+       四条缺一不可。 /api/cred 与 /api/pile 仍然一律直连，这条底线没动。 */
+    if (serveSnapRequest(event, request, url)) return;
+    return;
+  }
 
   /* 导航请求：**网络优先，1.2 秒没回来才用缓存**（v3.26 从「缓存先出」改回来）。
    *
@@ -649,11 +757,31 @@ self.addEventListener('fetch', (event) => {
       const cached = await readCachedDoc(cacheKey);
       if (!cached) return (await netP) || offlinePage();
 
-      const first = await Promise.race([netP, sleep(1200)]);
-      if (first) return first;
-
-      /* 网络超过 1.2 秒还没给东西：不再等，省掉那 121KB */
-      try { ctrl.abort(); } catch (e) { /* 已经结束就忽略 */ }
+      /* v3.49（2026-12-08）：导航改「缓存先出 + 后台换新」。
+       *
+       * 旧策略是「网络优先，1.2 秒超时才放缓存」，当初退回来的理由是回放原始
+       * Response 会带着 content-encoding: br / content-length —— 弱网下副本不完整就白屏。
+       * 那个根因**已经在 readCachedDoc() 里修掉了**：它会把副本重建成干净 Response
+       * （只留 content-type），并且校验长度与结尾的 </html>。所以回放缓存现在是安全的。
+       *
+       * 为什么值得改：实测本机 → CF 西雅图 TTFB ≈ 0.9 s，旧策略等于**每次打开都白等
+       * 这 0.9 秒**，install 阶段预缓存的壳形同虚设。改成缓存先出后，重复打开 ≈ 0.03 s。
+       *
+       * 🔴 后台那份网络响应**不直接回放、也不直接写桶**：先校验（够长 + 以 </html> 结尾），
+       *    再重建 Response 后 put —— 半截副本进不了缓存。写失败一律静默（隐私模式 /
+       *    配额满 / 断网都不该影响本次打开）。最坏退化成旧行为：这一版稍旧，
+       *    靠 sw.js 自身的 no-cache + 更新浮条兜住。 */
+      netP.then((r) => {
+        if (!r || !r.ok) return;
+        r.clone().text().then((text) => {
+          if (text.length < 50000 || !/<\/html>\s*$/i.test(text)) return null;
+          return caches.open(CACHE).then((c) => c.put(cacheKey, new Response(text, {
+            status: 200,
+            statusText: 'OK',
+            headers: { 'content-type': 'text/html; charset=utf-8' },
+          })));
+        }).catch(() => {});
+      }).catch(() => {});
       return cached;
     })());
     return;

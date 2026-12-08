@@ -257,6 +257,7 @@ Service Worker 缓存名是否跟着换、预缓存清单与页面引用是否�
 |---|---|
 | [docs/API.md](docs/API.md) | **对外接口契约**：设备目录、实时状态、快照、统计、限额与接入建议 |
 | [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) | 从零开始的完整开发历程：技术路线怎么定的、哪一步走错了、哪些坑必然踩 |
+| [campus-pile-kit/docs/接入说明.html](campus-pile-kit/docs/接入说明.html) | 接入说明（v1.1，另有 [PDF](campus-pile-kit/docs/接入说明.pdf)）：给第三方与学校侧的一页纸说明 —— 覆盖范围、接口与限额、可持续运行的现实条件 |
 | [campus-pile-kit/docs/DEPLOY-CLOUDFLARE.md](campus-pile-kit/docs/DEPLOY-CLOUDFLARE.md) | Cloudflare Pages 部署步骤与高德白名单 |
 | [campus-pile-kit/docs/DEPLOY-GUIDE.md](campus-pile-kit/docs/DEPLOY-GUIDE.md) | 自建服务器部署（systemd / nginx） |
 | [campus-pile-kit/docs/纯静态部署步骤.md](campus-pile-kit/docs/纯静态部署步骤.md) | 纯静态托管的最短路径 |

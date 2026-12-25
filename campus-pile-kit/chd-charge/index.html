@@ -2064,6 +2064,152 @@
   .skin-txt b{display:block; font-size:13.5px; font-weight:600}
   .skin-txt small{display:block; font-size:11.5px; color:var(--hint); margin-top:2px; line-height:1.5}
 </style>
+<!-- MODERN WEB OPTIMIZATION START · 2026-12-25 · 回退：删除本注释到 END 之间的优化样式块（id=mwg-modern-opt） -->
+<style id="mwg-modern-opt">
+/* 1. Keyboard focus indicators: :focus-visible + CanvasText stays >=3:1 in light/dark/forced-colors */
+:where(a:any-link, button, input, select, textarea, summary, [tabindex]):focus-visible{
+  outline:2px solid CanvasText;
+  outline-offset:3px;
+}
+/* Restore focus rings suppressed by legacy outline:none rules */
+.plate-fld input:focus-visible, .rank-main input:focus-visible,
+.plate-fld select:focus-visible, .rank-main select:focus-visible,
+.est-inwrap input:focus-visible, .cocr-when:focus-visible,
+.cocr-n input:focus-visible, dialog:focus-visible{
+  outline:2px solid CanvasText;
+  outline-offset:2px;
+}
+
+/* 2. Top-layer dialog entry/exit motion: compositor-only, discrete display/overlay,
+      @starting-style. Progressive enhancement: browsers without @starting-style
+      simply show the dialog statically (no opacity:0 on the open state). */
+@media (prefers-reduced-motion: no-preference){
+  dialog:not(.map-dialog){
+    transition:opacity .22s ease-out, transform .22s ease-out, display .22s, overlay .22s;
+    transition-behavior:allow-discrete;
+  }
+  dialog:not(.map-dialog):not([open]){opacity:0;transform:translateY(10px) scale(.97)}
+  dialog:not(.map-dialog)[open]::backdrop{
+    background:rgba(30,30,28,.42);
+    transition:background-color .22s ease-out, display .22s, overlay .22s;
+    transition-behavior:allow-discrete;
+  }
+  @starting-style{
+    dialog:not(.map-dialog)[open]{opacity:0;transform:translateY(10px) scale(.97)}
+    dialog:not(.map-dialog)[open]::backdrop{background:rgba(30,30,28,0)}
+  }
+}
+@media (prefers-reduced-motion: reduce){
+  dialog:not(.map-dialog){transition-duration:.1s}
+  dialog:not(.map-dialog)[open]::backdrop{transition-duration:.1s}
+}
+
+/* 3. Interaction feedback: distinct hover / press / focus states without layout shift */
+@media (prefers-reduced-motion: no-preference){
+  :where(button, .x-btn, .icon-btn, .zone-row, .set-row){
+    transition:box-shadow .15s ease-out, scale .15s ease-out, background-color .15s ease-out;
+  }
+  :where(button, .x-btn, .icon-btn):not(.tabbar-item):hover{box-shadow:0 2px 8px rgba(0,0,0,.12)}
+  :where(button, .x-btn, .icon-btn):not(.tabbar-item):active{scale:.98}
+}
+
+/* Bottom tab bar: rounded inset tint instead of a hard rectangular shadow */
+.tabbar-item{ position:relative; }
+.tabbar-item::before{
+  content:""; position:absolute; inset:5px 12px; border-radius:14px;
+  background:transparent; pointer-events:none; z-index:0;
+  transition:background-color .15s ease-out;
+}
+.tabbar-item:hover::before{ background:color-mix(in srgb, var(--muted) 9%, transparent); }
+.tabbar-item.on::before{ background:color-mix(in srgb, var(--free-deep, var(--accent)) 11%, transparent); }
+.tabbar-item > svg, .tabbar-item > span{ position:relative; z-index:1; }
+@media (prefers-reduced-motion: reduce){
+  .tabbar-item::before{ transition:none; }
+}
+
+/* 4. Minimum touch target size on coarse pointers (grow via min-* never fixed width/height) */
+@media (pointer: coarse){
+  :where(button, a[href], select, input:not([type="hidden"])){
+    min-block-size:24px;
+    min-inline-size:24px;
+  }
+}
+</style>
+<!-- MODERN WEB OPTIMIZATION END -->
+<!-- MODERN WEB OPTIMIZATION V2 START · 2026-12-25 · P0+P1 · 回退：删除到 V2 END 之间的样式块 -->
+<style id="mwg-modern-opt-v2">
+/* P0-1 Slot tile contrast: default theme only (skins/materials already >=4.6:1) */
+html:not([data-skin]):not([data-mat]){ --free:#14805E; --busy:#C63837; }
+html[data-mat="glass"]{ --free:#187954; }
+.slot .s{ font-size:11px; }
+#cards.two-col .slot .s{ font-size:10px; }
+
+/* P0-2 Secondary text contrast >=4.65:1 across default light/dark, skins & materials */
+html:not([data-skin]):not([data-mat]){ --hint:#75736D; }
+@media (prefers-color-scheme: dark){
+  html:not([data-skin]):not([data-mat]){ --hint:#8C8B85; }
+}
+html[data-skin="magazine"]{ --hint:#776D5B; }
+html[data-skin="moss"]{ --hint:#65745C; }
+html[data-skin="pixel"]{ --hint:#64704E; }
+html[data-mat="glass"]{ --hint:#686584; }
+html[data-mat="peach"]{ --hint:#7E5A66; }
+html[data-skin="forest"]{ --hint:#9DB4A1; }
+html[data-mat="deepsea"]{ --hint:#97B7C6; }
+
+/* P0-3 Raise <10px labels to >=10px and 10.5px captions to 11px */
+.clog-chart .ax, .clog-chart .ax-l, .clog-chart .ax-c, .clog-chart .ax-r{ font-size:10px; }
+.chg-new, .plate-tag, .stat-sub, .stat--time .stat-cap, .cocr-n span,
+.clog-legend, .map-attrib, .clog-filter-note{ font-size:11px; }
+.foot-ver, .foot-note, .rv-legend{ font-size:11.5px; }
+
+/* P0-4 Expand hit areas to ~42px via pseudo-elements without changing visual size */
+.banner.wx .wx-x, .sw-tip-x, .plate-rank-row .icon-btn, .clog-filter-opt{ position:relative; }
+.banner.wx .wx-x::after{ content:""; position:absolute; inset:-11px -9px -11px -8px; }
+.sw-tip-x::after{ content:""; position:absolute; inset:-8px -4px -8px -6px; }
+.plate-rank-row .icon-btn::after{ content:""; position:absolute; inset:-9px -6px; }
+.clog-filter-opt::after{ content:""; position:absolute; inset:-10px -6px; }
+
+/* P1-5 Horizontal scroll affordance: right-edge fade only while more pills remain */
+@supports (container-type: scroll-state){
+  .loc-pills{ container-type:scroll-state; position:relative; }
+  .loc-pills::after{
+    content:""; position:sticky; right:0; flex:none;
+    inline-size:26px; margin-inline-start:-26px; align-self:stretch;
+    pointer-events:none; z-index:1; opacity:0; transition:opacity .2s;
+    background:linear-gradient(to right, transparent, var(--bg));
+  }
+  @container scroll-state(scrollable: inline-end){
+    .loc-pills::after{ opacity:1; }
+  }
+}
+
+/* P1-6 Dark-mode dialog elevation: visible border + stronger shadow */
+@media (prefers-color-scheme: dark){
+  dialog:not(.map-dialog){
+    border:1px solid var(--line-strong);
+    box-shadow:0 18px 56px rgba(0,0,0,.62);
+  }
+}
+
+/* P1-7 Weather banner typography + close icon visibility */
+.wx-txt{ text-wrap:pretty; }
+.banner.wx .wx-x{ opacity:.85; }
+
+/* P1-8 Review loading skeleton (replaces bare text; text stays for SR) */
+@keyframes mwg-sk-pulse{ 0%,100%{opacity:1} 50%{opacity:.45} }
+#rv-loading{ position:relative; min-height:64px; color:transparent; user-select:none; }
+#rv-loading::before, #rv-loading::after{
+  content:""; position:absolute; left:0; height:11px; border-radius:6px;
+  background:var(--sk-bar); animation:mwg-sk-pulse 1.3s ease-in-out infinite;
+}
+#rv-loading::before{ top:6px; width:min(190px,62%); }
+#rv-loading::after{ top:27px; width:min(120px,38%); animation-delay:.15s; }
+@media (prefers-reduced-motion: reduce){
+  #rv-loading::before, #rv-loading::after{ animation:none; }
+}
+</style>
+<!-- MODERN WEB OPTIMIZATION V2 END -->
 </head>
 <body data-page-node-id="8y3w5zEAPguesY5kiGgU2q">
 
@@ -4634,7 +4780,8 @@ const DEFAULT_DEVICES = [
   { id: 'PILE0226', code: 'K-05', name: '南院 K-05 号桩', location: '南院-东门' },
   { id: 'PILE0227', code: 'K-06', name: '南院 K-06 号桩', location: '南院-东门' },
   { id: 'PILE0228', code: 'K-07', name: '南院 K-07 号桩', location: '南院-东门' },
-  { id: 'PILE0229', code: 'K-08', name: '南院 K-08 号桩', location: '南院-东门' },  /* 2026-11-21 v3.34 新增「渭水-公路学院南」24 台（公路学院南侧，a→b 上一行四组、每组六台、组间留空）。 */
+  { id: 'PILE0229', code: 'K-08', name: '南院 K-08 号桩', location: '南院-东门' },
+  /* 2026-11-21 v3.34 新增「渭水-公路学院南」24 台（公路学院南侧，a→b 上一行四组、每组六台、组间留空）。 */
   { id: 'PILE0230', code: 'G-01', name: '渭水校区 G-01 号桩', location: '渭水-公路学院南' },
   { id: 'PILE0231', code: 'G-02', name: '渭水校区 G-02 号桩', location: '渭水-公路学院南' },
   { id: 'PILE0232', code: 'G-03', name: '渭水校区 G-03 号桩', location: '渭水-公路学院南' },

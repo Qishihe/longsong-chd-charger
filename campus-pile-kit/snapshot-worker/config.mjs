@@ -295,6 +295,7 @@ export const TUNING = {
 
 /**
  * 时段表：索引 = 北京时间小时（0–23），值 = 该小时的目标刷新间隔（分钟）。
+ * `0` = 这一小时**不刷**（2026-12-25 按用户要求停掉 0–6 点，其余 60 分钟一轮）。
  *
  * ⚠️ 这张表**只在没人访问时生效**。有人打开且快照超龄，就走 THROTTLE_S 的
  *    按需补刷 —— 所以它的角色是「最低保养频率」，不是「高峰加速开关」。
@@ -307,10 +308,10 @@ export const TUNING = {
 export const SCHEDULE = {
   // 0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15  16  17  18  19  20  21  22  23
   weekday: [
-    60, 60, 60, 60, 60, 60, 30, 15, 8, 15, 15, 15, 8, 15, 15, 15, 15, 8, 8, 15, 15, 8, 15, 30,
+    0, 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60,
   ],
   weekend: [
-    60, 60, 60, 60, 60, 60, 60, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15, 60,
+    0, 0, 0, 0, 0, 0, 0, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60, 60,
   ],
 };
 
@@ -497,17 +498,19 @@ export function beijingWeekday(ts) {
   return new Date((ts + 8 * 3600) * 1000).getUTCDay(); // 0 = 周日
 }
 
-/** 某一时刻的目标刷新间隔（秒）。 */
+/** 某一时刻的目标刷新间隔（秒）；0 = 该时段不刷。 */
 export function intervalFor(ts, schedule = SCHEDULE) {
   const hour = beijingHour(ts);
   const table = beijingWeekday(ts) === 0 || beijingWeekday(ts) === 6 ? schedule.weekend : schedule.weekday;
-  const minutes = Math.max(MIN_INTERVAL_MIN, table[hour] ?? 15);
-  return minutes * 60;
+  const minutes = table[hour] ?? 15;
+  if (minutes <= 0) return 0;
+  return Math.max(MIN_INTERVAL_MIN, minutes) * 60;
 }
 
 /** 这一跳该不该跑：把「每 N 分钟」折算成「分钟数对 N 取模是否等于偏移」。 */
 export function shouldRunAt(ts, offsetMinute, schedule = SCHEDULE) {
-  const intervalMin = Math.max(MIN_INTERVAL_MIN, Math.round(intervalFor(ts, schedule) / 60));
+  const intervalMin = Math.round(intervalFor(ts, schedule) / 60);
+  if (intervalMin <= 0) return false;
   const minute = new Date((ts + 8 * 3600) * 1000).getUTCMinutes();
   return minute % intervalMin === offsetMinute % intervalMin;
 }

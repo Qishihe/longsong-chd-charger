@@ -586,7 +586,9 @@ export default {
          旧格式统计 cron（`N,M,K * * * *`）没有「槽」语义，仍在这里 return。 */
       const statsMinute = STATS_CRON_RE.test(cron)
         || (mainClock && STATS_CRON_MINUTES.includes(minute));
-      if (statsMinute) {
+      /* 0–6 点已停刷快照，统计也一起停：否则会把 6 点那份旧快照反复记进
+         一周回顾的夜间格子，造出「夜里占有率一动不动」的假数据。 */
+      if (statsMinute && beijingHour(ts) >= 7) {
         const r = await appendStats({ bucket, areas: PARTITIONS.areas, now });
         console.log(
           `[snap] stats h=${r.point.h} all=${r.point.all} kept=${r.kept} gaps=${r.gaps} dropped=${r.dropped}`,

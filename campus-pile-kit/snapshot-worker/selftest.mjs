@@ -78,13 +78,13 @@ ok(
 
 /* ── 2. 时段表 ─────────────────────────────────────────────────── */
 console.log('\n2. 时段表');
-eq('北京 08:00（高峰）间隔 = 480 秒（8 分钟 × 8 槽）', intervalFor(T0), 480);
-eq('北京 03:00（深夜）间隔 = 3600 秒', intervalFor(T0 + 3 * 3600 - 8 * 3600), 3600);
-ok('高峰档每 8 分钟一跳（每小时 8 跳）', [0, 8, 16, 24, 32, 40, 48, 56].every((m) => shouldRunAt(T0 + m * 60, 0)));
-ok('高峰档 :01 不跑', shouldRunAt(T0 + 60, 0) === false);
-ok('深夜档只有整点跑', shouldRunAt(T0 - 8 * 3600 + 3 * 3600, 0) === true);
-ok('深夜档 :05 不跑', shouldRunAt(T0 - 8 * 3600 + 3 * 3600 + 300, 0) === false);
-ok('偏移 1 的分区在 :01 跑', shouldRunAt(T0 + 60, 1) === true);
+eq('北京 08:00（运行档）间隔 = 3600 秒（60 分钟）', intervalFor(T0), 3600);
+eq('北京 03:00（停刷档）间隔 = 0 秒（不刷）', intervalFor(T0 + 3 * 3600 - 8 * 3600), 0);
+ok('60 分钟档只有整点跑（偏移 0）', shouldRunAt(T0, 0) === true && shouldRunAt(T0 + 60, 0) === false);
+ok('60 分钟档偏移 N 的分区在 :0N 跑', [0, 1, 2, 3, 4, 5, 6, 7].every((o) => shouldRunAt(T0 + o * 60, o) === true));
+ok('0–6 点全槽不跑', [0, 1, 2, 3, 4, 5, 6].every((h) => [0, 1, 2, 3, 4, 5, 6, 7].every((o) => shouldRunAt(T0 + (h - 8) * 3600, o) === false)));
+ok('7–23 点均为 3600 秒', [7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23].every((h) => intervalFor(T0 + (h - 8) * 3600) === 3600));
+ok('深夜 03:00 偏移 0 也不跑', shouldRunAt(T0 - 8 * 3600 + 3 * 3600, 0) === false);
 
 /* ── 2b. 配置与部署文件不能漂移 ──────────────────────────────────── */
 console.log('\n2b. 配置一致性');
@@ -95,15 +95,21 @@ console.log('\n2b. 配置一致性');
      一个窗口里命中两次**，那个区被重复扫，白白多打一轮上游还不报错。
      v3.33 槽位 5 → 7，这条断言就是防止有人把某个小时的 5 分钟档留着。 */
   const allIntervals = [...SCHEDULE.weekday, ...SCHEDULE.weekend];
+  const activeIntervals = allIntervals.filter((m) => m > 0); // 0 = 该小时不刷
   ok(
-    '时段表的间隔都 ≥ 槽位数（否则同一槽在一个窗口里跑两次）',
-    allIntervals.every((m) => m >= AREA_CRON_MINUTES.length),
-    allIntervals.filter((m) => m < AREA_CRON_MINUTES.length),
+    '时段表的非零间隔都 ≥ 槽位数（否则同一槽在一个窗口里跑两次）',
+    activeIntervals.every((m) => m >= AREA_CRON_MINUTES.length),
+    activeIntervals.filter((m) => m < AREA_CRON_MINUTES.length),
   );
   ok(
-    '时段表没有低于最小粒度的值',
-    allIntervals.every((m) => m >= MIN_INTERVAL_MIN),
-    Math.min(...allIntervals),
+    '时段表没有低于最小粒度的非零值',
+    activeIntervals.every((m) => m >= MIN_INTERVAL_MIN),
+    Math.min(...activeIntervals),
+  );
+  ok(
+    '0（不刷）只出现在 0–6 点，且工作日/周末一致',
+    [SCHEDULE.weekday, SCHEDULE.weekend].every((t) => t.every((m, h) => (m === 0) === (h <= 6)))
+      && SCHEDULE.weekday.every((m, h) => m === SCHEDULE.weekend[h]),
   );
 
   /* 🔴 wrangler.toml 里的 crons 是**另一份手写配置**，和 config.mjs 没有任何
@@ -216,8 +222,8 @@ console.log('\n3. 一轮全量');
   eq('北门台数 = 37', snap.piles, 37);
   eq('北门端口总数 = 148', snap.total, 148);
   ok('北门空闲端口在 0–148 之间', snap.free >= 0 && snap.free <= 148, snap.free);
-  eq('北门 interval = 480（8 分钟档）', snap.interval, 480);
-  eq('北门 next = at + 480', snap.next, snap.at + 480);
+  eq('北门 interval = 3600（60 分钟档）', snap.interval, 3600);
+  eq('北门 next = at + 3600', snap.next, snap.at + 3600);
   eq('北门 error = null', snap.error, null);
   ok('北门 used_pct 在 0–100 之间', snap.used_pct >= 0 && snap.used_pct <= 100, snap.used_pct);
   ok('每区扫描次数 = 该区台数', scanner.count === AREAS.reduce((s, a) => s + a.count, 0), scanner.count);
@@ -580,7 +586,7 @@ console.log('\n8. 每小时统计');
     await refreshArea({ bucket, area, now: clock.now, scanBatch: asBatch(scanner), useGlobalLock: false });
   }
 
-  clock.set(T0 + 2200); // 36 分钟后：除刚刷的北门外全部超龄（>1800 秒）
+  clock.set(T0 + 4500); // 75 分钟后：60 分钟档 maxAge=4440s，除刚刷的北门外全部超龄
   await refreshArea({ bucket, area: AREAS[1], now: clock.now, scanBatch: asBatch(scanner) });
 
   const res = await appendStats({ bucket, areas: AREAS, now: clock.now });
@@ -961,33 +967,22 @@ console.log('\n11. Worker 入口');
       batchSizes,
     );
 
-    /* v3.33 主时钟：分钟 % 7 === 4 取第 5 槽（w5 12 + park 3 = 15 台）。
-       ⚠️ 不能用 :04 做样例了 —— 那个分钟现在是统计点（STATS_CRON_MINUTES），
-          主时钟分支会先去跑统计并 return，一整个区都扫不到。
-          取 :12（12 % 8 = 4）才是干净的「纯分区」那一跳。
+    /* 60 分钟档：shouldRunAt 只在「分钟 === 槽位」命中，第 5 槽
+       （w5 12 + park 3 = 15 台）落在 :04。:04 同时是统计分钟
+       （STATS_CRON_MINUTES=[4,28,52]），正好一处验两件事：统计写完不再
+       return，继续刷这一槽的 w5/park（v3.42 修复的回归守卫）。
        🔴 必须带 scheduledTime —— 主时钟靠「计划时刻的分钟」取槽，
           不带的话回落 Date.now()，测试里那个固定时刻是 :01，会取到第 1 槽。 */
     scanner.reset();
-    const mc12 = (T0 + 12 * 60) * 1000;            // UTC 00:12
-    Date.now = () => mc12;
+    const mc04 = (T0 + 4 * 60) * 1000;            // UTC 00:04（北京 08:04）
+    Date.now = () => mc04;
     await mod.default.scheduled(
-      { cron: '* * * * *', scheduledTime: mc12 }, env, ctx);
-    eq('主时钟 :12 → 第 5 槽刷 15 台', scanner.count, 15);
-    ok('主时钟 :12 写出 w5 / park 两份快照',
+      { cron: '* * * * *', scheduledTime: mc04 }, env, ctx);
+    eq('主时钟 :04 跑统计 + 继续刷第 5 槽 w5/park 15 台', scanner.count, 15);
+    ok('主时钟 :04 写出 w5 / park 两份快照',
       (await readJson(bucket, KEYS.snap('w5'))) !== null
         && (await readJson(bucket, KEYS.snap('park'))) !== null);
-    /* v3.42 修复：统计分钟不再整跳 return —— 统计完继续跑这一槽的 w5/park。
-       🔴 用 :28（28 % 8 = 4，且在 STATS_CRON_MINUTES=[4,28,52] 里）而不是 :04：
-          :04 排在 :11 之前、快照 at 还在"未来"，fresh 门槛（120s）会把分区刷新
-          跳掉，测不出 fall-through。:28 比 :12 晚 16 分钟，w5/park 快照已过期，
-          会真正重扫 —— 这条断言守住「统计分钟不再扔掉分区刷新」这个修复。 */
-    scanner.reset();
-    const mc28 = (T0 + 28 * 60) * 1000;            // UTC 00:28，统计分钟
-    Date.now = () => mc28;
-    await mod.default.scheduled(
-      { cron: '* * * * *', scheduledTime: mc28 }, env, ctx);
-    eq('主时钟 :28 跑统计 + 继续刷 w5/park 15 台', scanner.count, 15);
-    ok('主时钟 :28 写出统计点', (await readJson(bucket, KEYS.stats())) !== null);
+    ok('主时钟 :04 写出统计点', (await readJson(bucket, KEYS.stats())) !== null);
     /* 旧格式统计 cron（`N,M,K * * * *`）没有"槽"语义，仍只跑统计、不扫分区。 */
     scanner.reset();
     Date.now = () => mc25;
@@ -1379,10 +1374,10 @@ console.log('\n# cron 可靠性');
     const mod = await import('./worker.mjs');
     const env = { SNAP: b, PILE_ORIGIN: 'https://example.test', SNAP_KEY: 'k' };
     const ctx = { waitUntil() {} };
-    /* 北京 03:00 = UTC 前一日 19:00。周二 03 点档是 60 分钟一轮 */
-    const slotSec = T0 - 5 * 3600 + 60; // 北京 03:01（偏移 1 的那一跳）
+    /* 北京 08:00 = UTC 00:00。8 点档是 60 分钟一轮，0–6 点已停刷 */
+    const slotSec = T0 + 60; // 北京 08:01（偏移 1 的那一跳）
 
-    /* ① 投递迟了 65 秒：计划 03:01，实际醒来已是 03:02:05 */
+    /* ① 投递迟了 65 秒：计划 08:01，实际醒来已是 08:02:05 */
     Date.now = () => (slotSec + 65) * 1000;
     await mod.default.scheduled(
       { cron: '1-59/5 * * * *', scheduledTime: slotSec * 1000 },
@@ -1392,7 +1387,7 @@ console.log('\n# cron 可靠性');
     const first = await readJson(b, KEYS.snap('beimen'));
     ok('投递迟了 65 秒仍然照跑（按计划时刻判定，不被 CALENDAR 抖动坑掉）', !!first, first && first.at);
 
-    /* ② 下一次 cron（03:06）不该它跑，且数据才新 → 跳过，不触发补跑 */
+    /* ② 下一次 cron（08:06）不该它跑，且数据才新 → 跳过，不触发补跑 */
     Date.now = () => (slotSec + 300) * 1000;
     scanner.reset();
     await mod.default.scheduled(
@@ -1402,7 +1397,7 @@ console.log('\n# cron 可靠性');
     );
     eq('数据还新时不补跑（没有 N+1 次无效扫描）', scanner.count, 0);
 
-    /* ③ 模拟「上一跳丢了」：跳到 04:06，快照还停在 03:02:05（65 分钟前） */
+    /* ③ 模拟「上一跳丢了」：跳到 09:06，快照还停在 08:02:05（64 分钟前） */
     Date.now = () => (slotSec + 3900) * 1000;
     scanner.reset();
     await mod.default.scheduled(

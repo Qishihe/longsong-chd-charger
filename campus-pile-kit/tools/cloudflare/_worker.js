@@ -74,6 +74,18 @@ const FAIL_WINDOW_MS = 10 * 60 * 1000;
  * 别让调用方拿到一份「缺一半且看起来正常」的结果 —— 静默残缺比报错难查得多。
  */
 const PILE_API = 'https://union.zhumanggroup.com';
+/* 可选回源代理（2026-12-25）：住芒 WAF 拦了 Cloudflare 出站 IP（同 token 本机
+ * 200、CF 405），而 CF 免费版不能指定出口。设了 UPSTREAM_PROXY（腾讯云 SCF 等
+ * 非 CF 出口的 HTTPS 地址）就把住芒查询交给它代发，住芒看到的出口 IP 是代理
+ * 所在机器；留空 = 行为完全不变，仍直连 PILE_API。两个密钥一清即一键切回。 */
+function upstreamTarget(env) {
+  const p = (env && env.UPSTREAM_PROXY || '').trim().replace(/\/+$/, '');
+  return p || PILE_API;
+}
+function proxyHeaders(env) {
+  const k = (env && env.UPSTREAM_PROXY_KEY || '').trim();
+  return k ? { 'x-proxy-key': k } : {};
+}
 const PILE_SCAN = '/api/rent/scan-code';
 const PILE_TTL = 300;            // 边缘缓存秒数（普通请求的上界）
 const PILE_MAX_IDS = 14;         // = 3N+2 ≤ 50 解出来的安全上界（见上），别再按「台数」放宽
@@ -223,13 +235,13 @@ async function serverToken(env) {
   }
 }
 
-async function pileScan(id, token) {
+async function pileScan(id, token, env) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const res = await fetch(PILE_API + PILE_SCAN, {
+    const res = await fetch(upstreamTarget(env) + PILE_SCAN, {
       method: 'POST',
-      headers: { ...PILE_HEADERS, authorization: 'Bearer ' + token },
+      headers: { ...PILE_HEADERS, ...proxyHeaders(env), authorization: 'Bearer ' + token },
       body: JSON.stringify({ out_number: id }),
       signal: ctrl.signal,
     });
@@ -509,7 +521,7 @@ async function handlePile(request, url, env) {
   }
 
   /* 按数据源派发（v2.63）。两个扫描器返回结构一致，下游一行都不用改。 */
-  const scanOne = src === 'lvcc' ? (id) => lvccScan(id) : (id) => pileScan(id, token);
+  const scanOne = src === 'lvcc' ? (id) => lvccScan(id) : (id) => pileScan(id, token, env);
   const rows = await mapLimit(missIds, PILE_CONCURRENCY, async (id) => [id, await scanOne(id)]);
   let fetched = 0;
   let authFail = 0;
@@ -613,13 +625,13 @@ function shopTooMany(ip) {
   return rec.n > SHOP_RATE;
 }
 
-async function shopFetch(shopId, token) {
+async function shopFetch(shopId, token, env) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
   try {
-    const res = await fetch(PILE_API + SHOP_PATH, {
+    const res = await fetch(upstreamTarget(env) + SHOP_PATH, {
       method: 'POST',
-      headers: { ...PILE_HEADERS, authorization: 'Bearer ' + token },
+      headers: { ...PILE_HEADERS, ...proxyHeaders(env), authorization: 'Bearer ' + token },
       body: JSON.stringify({ shopId }),
       signal: ctrl.signal,
     });
@@ -684,7 +696,7 @@ async function handleShop(request, url, env) {
     }
   } catch (e) { /* 缓存读失败就当没命中 */ }
 
-  const rec = await shopFetch(shopId, token);
+  const rec = await shopFetch(shopId, token, env);
   if (rec && Number.isFinite(rec.available)) {
     const payload = { at: Date.now(), available: rec.available };
     try {
@@ -1474,11 +1486,12 @@ export default {
     // ---- 自检端点：配完绑定后打开这个 URL 就能确认通没通 ----
     if (path === '/api/ping') {
       // 只回「变量名」，不回值：能区分「名字拼错」和「这个环境里压根没有」
-      const hints = Object.keys(env || {}).filter((k) => /admin|token|pass|secret/i.test(k));
+      const hints = Object.keys(env || {}).filter((k) => /admin|token|pass|secret|proxy/i.test(k));
       return json({
         ok: true,
         kv: !!env.CHD_CRED,          // false = KV 绑定没加或没生效（需重新部署）
         token: !!env.ADMIN_TOKEN,    // false = ADMIN_TOKEN 没设
+        proxy: !!env.UPSTREAM_PROXY, // true = 住芒回源已切到云函数代理
         hints,                       // 形如 ["ADMIN_TOKEN"]；空数组 = 当前环境没有这个变量
         ts: Date.now(),
       });

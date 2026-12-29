@@ -545,6 +545,10 @@ def main():
     c.check('src="sdk/workbuddy-cloud.global.js" defer fetchpriority="low"' in ix
             and "/sdk/*" in read("make_cloudflare.py", KIT / "tools"),
             "首屏非必需 SDK 低优先级加载且配置一周缓存")
+    c.check('#notice-dialog:focus-visible{outline:none}' in ix
+            and '#notice-dialog .x-btn:focus-visible{outline:2px solid var(--free)' in ix
+            and ix_code.find("dlg.focus({ preventScroll: true });") > ix_code.find("dlg.showModal();"),
+            "公告自动弹出时焦点交给弹窗容器，关闭钮不亮黑色 :focus-visible 圈")
     c.check("/api/notice" in read("API.md", KIT / "docs")
             and "notice_history" in read("API.md", KIT / "docs"),
             "docs/API.md 已记录 /api/notice 契约与历史公告")

@@ -1319,6 +1319,12 @@ window.__noticePrefetch = fetch('/api/notice').then(function(r){ return r.ok ? r
      空 div 仍带着 margin-top:10px，看着像漏了一块。空就整块收掉。 */
   .note:empty{display:none}
   /* v3.51 弹窗公告：正文保留管理员输入的换行；只用 textContent 写入。 */
+  /* v3.52：自动弹出的公告会被 showModal() 默认聚焦到右上角 .x-btn，
+     命中全局 :focus-visible 的 2px CanvasText（纯黑）+ 3px 外偏移，圆钮外多一圈黑靶心。
+     其他弹窗是点击打开的，不会中招。这里把默认焦点交给 dialog 容器（JS 侧 focus()），
+     键盘 Tab 到关闭按钮时仍保留可见焦点圈，只是换成主题绿，不再刺眼。 */
+  #notice-dialog:focus-visible{outline:none}
+  #notice-dialog .x-btn:focus-visible{outline:2px solid var(--free); outline-offset:2px}
   .notice-body{font-size:14px; line-height:1.75; color:var(--text); white-space:pre-wrap;
     word-break:break-word; margin:14px 0 4px}
   .notice-meta{font-size:11.5px; color:var(--hint); line-height:1.6}
@@ -3963,7 +3969,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
      正文只用 textContent 写入，绝不 innerHTML —— 内容经 KV 全网分发，按不可信输入处理。
      两个按钮的区别：「关闭」只关本次；「不再显示当前公告」按公告 id 记住，
      下一条公告 id 不同，照样会弹。 -->
-<dialog id="notice-dialog" aria-label="公告">
+<dialog id="notice-dialog" tabindex="-1" aria-label="公告">
   <div class="dlg-body">
     <div class="dlg-head">
       <h2><span class="notice-tag" id="notice-tag" hidden>公告</span><span id="notice-title"></span></h2>
@@ -13100,6 +13106,10 @@ function noticeMaybeShow(n) {
   tag.hidden = false;
   $('notice-meta').textContent = `${noticeScopeText(n.scope)} · ${noticeFmt(n.startAt)} 至 ${noticeFmt(n.endAt)}`;
   dlg.showModal();
+  /* 🔴 showModal() 会自动把焦点塞给第一个可聚焦元素（右上角关闭钮），
+     命中全局 :focus-visible 的黑色 CanvasText 圈。这里把焦点交给弹窗容器；
+     Esc 关闭、读屏播报与键盘 Tab 均不受影响。 */
+  dlg.focus({ preventScroll: true });
 }
 async function noticePull() {
   try {

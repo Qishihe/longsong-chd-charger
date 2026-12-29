@@ -120,6 +120,10 @@ HEADERS = """\
 # 扫码兜底库 jsQR@1.4.0（自托管，版本固定）：升级时换文件名，别指望刷缓存
 /lib/*
   Cache-Control: public, max-age=604800
+# 云服务 SDK（自托管，引用不带版本号，线上 cloudSupport() 恒 false、几乎不会用到）：
+# 一周缓存，回访省 21KB 下载；不能用 immutable，万一以后要升 SDK 会钉死。
+/sdk/*
+  Cache-Control: public, max-age=604800
 
 # 高德 Key 文件短缓存（换 Key 后最多 5 分钟生效）
 /map-key.local.js

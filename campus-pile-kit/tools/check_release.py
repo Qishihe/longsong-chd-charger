@@ -478,6 +478,14 @@ def main():
     bad_tags = [t for t in ("<script", "</script", "<style", "</style") if t in html_cmt.lower()]
     c.check(not bad_tags, "HTML 注释里不含会误导打包器的标签字面量",
             ("出现：" + " / ".join(bad_tags)) if bad_tags else "")
+    # ③b HTML 注释必须成对且正文不漏到页面：2026-12-29 插入公告弹窗时把
+    #     `<!-- 扫码采设备号` 挪到了新弹窗前面，正文落在 </dialog> 之后，
+    #     结果用户看到页面底部凭空多出一段注释文字。
+    html_plain = re.sub(r"<!--[\s\S]*?-->", "", ix)
+    c.check(ix.count("<!--") == ix.count("-->") == len(re.findall(r"<!--[\s\S]*?-->", ix))
+            and "常驻弹窗而不是" not in html_plain,
+            "HTML 注释成对闭合、正文不泄漏到页面可见文本",
+            "" if "常驻弹窗而不是" not in html_plain else "发现注释正文漏出（检查 <!-- 与 --> 配对）")
     # ④ Worker 顶层函数须有 JSDoc，且文件头带路由总览（行业可维护性底线）。
     wfns = re.findall(r"^(?:async\s+)?function\s+(\w+)\(", worker, re.M)
     documented = 0
@@ -494,10 +502,11 @@ def main():
             f"_worker.js 文件头有路由总览且顶层函数 JSDoc 覆盖 ≥80%（实际 {documented}/{len(wfns)}）",
             "补 /** @param / @returns */，别让接手的人靠猜")
 
-    # ---------- 6c. 弹窗公告链路（v3.51） ----------
+    # ---------- 6c. 弹窗公告链路（v3.51 建，v3.52 补历史与提速） ----------
     ix_code = code_only(ix)
-    c.check("path === '/api/notice'" in worker and "noticeRead(env)" in worker
-            and "noticePublish(request, env)" in worker and "noticeDelete(request, env)" in worker,
+    c.check("path === '/api/notice'" in worker and "noticeRead(env, url)" in worker
+            and "noticePublish(request, env)" in worker
+            and "noticeDelete(request, env, url)" in worker,
             "Worker 注册 /api/notice 的读 / 发布 / 撤回")
     c.check("KEY_NOTICE" in worker and "noticeAdminOk" in worker
             and "NOTICE_SCOPES" in worker and "bad_time" in worker,
@@ -506,14 +515,27 @@ def main():
             and 'id="notice-mute"' in ix and "KEY_NOTICE_MUTE" in ix_code,
             "访客公告弹窗有「关闭」与「不再显示当前公告」，按公告 id 去重")
     c.check("noticePull();" in ix_code and "noticeMaybeShow" in ix_code
-            and "$('notice-body').textContent" in ix_code,
-            "boot 尾部拉取公告、按校区/时段过滤且正文只用 textContent")
+            and "$('notice-body').textContent" in ix_code
+            and "window.__noticePrefetch" in ix_code
+            and "setTimeout(() => noticeMaybeShow" not in ix_code,
+            "公告在 <head> 预取、与 boot 并行且无 1200ms 延时；正文只用 textContent")
     c.check('id="dlg-notice-admin"' in ix and 'id="notice-in-scope"' in ix
             and 'id="notice-in-start"' in ix and 'id="notice-in-end"' in ix
             and "btn: 'set-notice-btn'" in ix_code and "noticeAdminSend" in ix_code,
             "管理员发布弹窗含标题/正文/校区/起止分钟/写口令，并挂进工具区")
-    c.check("/api/notice" in read("API.md", KIT / "docs"),
-            "docs/API.md 已记录 /api/notice 契约")
+    c.check("KEY_NOTICE_HISTORY" in worker and "noticeHistory(env)" in worker
+            and "NOTICE_HISTORY_MAX" in worker and "searchParams.get('history')" in worker
+            and "searchParams.get('id')" in worker,
+            "公告历史列表与按 id 撤回（GET ?history=1 / DELETE ?id=）")
+    c.check('id="notice-hist"' in ix and "noticeRenderHistory" in ix_code
+            and "noticeStatus(rec)" in ix_code and "noticeAdminSend(true, rec.id)" in ix_code,
+            "管理员弹窗渲染历史公告并支持逐条撤回")
+    c.check('src="sdk/workbuddy-cloud.global.js" defer fetchpriority="low"' in ix
+            and "/sdk/*" in read("make_cloudflare.py", KIT / "tools"),
+            "首屏非必需 SDK 低优先级加载且配置一周缓存")
+    c.check("/api/notice" in read("API.md", KIT / "docs")
+            and "notice_history" in read("API.md", KIT / "docs"),
+            "docs/API.md 已记录 /api/notice 契约与历史公告")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

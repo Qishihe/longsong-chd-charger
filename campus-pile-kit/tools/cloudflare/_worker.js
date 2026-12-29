@@ -59,10 +59,14 @@ const KEY_TOK = 'cred_tok';   // 明文凭证，**只在 Worker 内部读**，�
  *     一旦混进 `cred`，改返回体时很容易连密文一起带出去。
  * 写入频率很低：未过期时 cred_autorenew 静默退出、根本不上报，只有真过期那几天才写。 */
 const KEY_RENEW = 'cred_renew';
-/* 弹窗公告（v3.51）。和凭证共用一个 KV 命名空间，不新增绑定：
+/* 弹窗公告（v3.51 建，v3.52 补历史与按 id 撤回）。和凭证共用一个 KV 命名空间，不新增绑定：
  * 发布频率极低（一天顶几次），读写量都远在免费额度内；也可以一键 DELETE 撤回。
- * 每条公告有独立 id，客户端按 id 记「不再显示」，新公告 id 不同照常弹。 */
+ * 每条公告有独立 id，客户端按 id 记「不再显示」，新公告 id 不同照常弹。
+ * `notice` 存当前那一条（访客只读它，响应极小）；`notice_history` 存最近 30 条，
+ * 只在管理员带 `?history=1` 时下发，供回看与撤回历史公告。 */
 const KEY_NOTICE = 'notice';
+const KEY_NOTICE_HISTORY = 'notice_history';
+const NOTICE_HISTORY_MAX = 30;
 const NOTICE_SCOPES = new Set(['all', 'weishui', 'beiyuan', 'nanyuan', 'yanta', 'xiaozhai']);
 const NOTICE_TTL_MAX = 366 * 24 * 60 * 60 * 1000;   // 单次最长展示一年，防手滑把年份填错
 const MAX_BODY = 64 * 1024;   // 密文上限 64 KB，够放巨长的凭证串
@@ -1748,9 +1752,11 @@ async function plateRevoke(request, env) {
   return json({ ok: true, removed, ym: ymForMonth, day: day || '', campus });
 }
 
-/* ---------------- [W15a] 弹窗公告（v3.51） ----------------
+/* ---------------- [W15a] 弹窗公告（v3.51 建，v3.52 补历史与按 id 撤回） ----------------
  * 设计要点：
- *   · 存 KV 键 `notice`，免新增绑定；GET 只回当前展示时段内的一条。
+ *   · 存 KV 键 `notice`（当前那一条）与 `notice_history`（最近 30 条），免新增绑定；
+ *     普通 GET 只回当前展示时段内的一条，响应仍是几十字节；
+ *     管理员 GET `?history=1` 才带历史列表，供回看与撤回已发布公告。
  *   · 发布/撤回复用 ADMIN_TOKEN + 同一套失败计数，和 /api/cred 一条防线。
  *   · 每次发布生成新 id，客户端按 id 记「不再显示当前公告」——
  *     旧的忽略记录只对那条生效，下一条公告照弹（产品硬要求）。
@@ -1779,22 +1785,42 @@ async function noticeAdminOk(request, env) {
 }
 
 /**
- * 读当前时段内的公告；不在展示时段内回 notice:null。
+ * 读历史公告列表（最近 30 条，按发布时间倒序）。
  * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Array>} 历史公告数组，读失败回空数组。
+ */
+async function noticeHistory(env) {
+  try {
+    const raw = await env.CHD_CRED.get(KEY_NOTICE_HISTORY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr : [];
+  } catch (e) { return []; }
+}
+
+/**
+ * 读当前时段内的公告；不在展示时段内回 notice:null。
+ * 只有带 `?history=1` 时才附带历史列表（访客日常请求保持极小）。
+ * @param {Object} env - Worker 环境绑定。
+ * @param {URL} url - 请求 URL，用于识别 history 参数。
  * @returns {Promise<Response>} 公告 JSON 响应（30 秒边缘缓存）。
  */
-async function noticeRead(env) {
+async function noticeRead(env, url) {
+  const wantHistory = url && url.searchParams.get('history') === '1';
+  const [raw, hist] = await Promise.all([
+    env.CHD_CRED.get(KEY_NOTICE).catch(() => null),
+    wantHistory ? noticeHistory(env) : Promise.resolve(null),
+  ]);
   let rec = null;
-  try {
-    const raw = await env.CHD_CRED.get(KEY_NOTICE);
-    if (raw) rec = JSON.parse(raw);
-  } catch (e) { rec = null; }
+  try { if (raw) rec = JSON.parse(raw); } catch (e) { rec = null; }
   const now = Date.now();
   const live = rec && rec.active !== false && rec.id && rec.title && rec.body
     && Number(rec.startAt) <= now && now <= Number(rec.endAt) ? rec : null;
-  const res = json({ ok: true, notice: live });
+  const out = { ok: true, notice: live };
+  if (wantHistory) out.history = hist;
+  const res = json(out);
   /* 🔴 caches.default.put 的副本响应头不能带 no-store / private / Set-Cookie
-     （CF 413 拒存），这条 GET 单独放宽到 public, max-age=30。 */
+     （CF 413 拒存），这条 GET 单独放宽到 public, max-age=30。
+     发布后最多 30 秒全网生效，客户端「不再显示」按 id 记忆不受缓存影响。 */
   res.headers.set('cache-control', 'public, max-age=30');
   return res;
 }
@@ -1833,21 +1859,54 @@ async function noticePublish(request, env) {
     ts: Date.now(),
     active: true,
   };
-  await env.CHD_CRED.put(KEY_NOTICE, JSON.stringify(rec));
+  const hist = await noticeHistory(env);
+  const next = [rec, ...hist.filter((h) => h && h.id !== rec.id)].slice(0, NOTICE_HISTORY_MAX);
+  await Promise.all([
+    env.CHD_CRED.put(KEY_NOTICE, JSON.stringify(rec)),
+    env.CHD_CRED.put(KEY_NOTICE_HISTORY, JSON.stringify(next)),
+  ]);
   return json({ ok: true, notice: rec });
 }
 
 /**
- * 撤回当前公告（KV 删除键，下一次 GET 即回 null）。
+ * 撤回公告：带 `?id=` 撤回指定那条，不带则按旧行为撤回当前展示中的那条。
+ * 无论哪种，都会把历史里对应条目标成 active:false，保留「曾发布过」的记录。
  * @param {Request} request - 当前请求。
  * @param {Object} env - Worker 环境绑定。
+ * @param {URL} url - 请求 URL，用于取 id 参数。
  * @returns {Promise<Response>} 撤回结果。
  */
-async function noticeDelete(request, env) {
+async function noticeDelete(request, env, url) {
   const denied = await noticeAdminOk(request, env);
   if (denied) return denied;
-  await env.CHD_CRED.delete(KEY_NOTICE);
-  return json({ ok: true });
+  const wantId = (url && url.searchParams.get('id') || '').slice(0, 80);
+  const [raw, hist] = await Promise.all([
+    env.CHD_CRED.get(KEY_NOTICE).catch(() => null),
+    noticeHistory(env),
+  ]);
+  let cur = null;
+  try { if (raw) cur = JSON.parse(raw); } catch (e) { cur = null; }
+  const targetId = wantId || (cur && cur.id) || '';
+  const now = Date.now();
+  let changed = false;
+  const next = hist.map((h) => {
+    if (h && targetId && h.id === targetId && h.active !== false) {
+      changed = true;
+      return Object.assign({}, h, { active: false, revokedAt: now });
+    }
+    return h;
+  });
+  /* 当前那条没进历史（老版本遗留）时，也补一条已撤回记录，别让撤回凭空消失 */
+  if (!changed && targetId && cur && cur.id === targetId) {
+    next.unshift(Object.assign({}, cur, { active: false, revokedAt: now }));
+  }
+  const ops = [];
+  if (cur && cur.id === targetId) ops.push(env.CHD_CRED.delete(KEY_NOTICE));
+  if (changed || next.length !== hist.length) {
+    ops.push(env.CHD_CRED.put(KEY_NOTICE_HISTORY, JSON.stringify(next.slice(0, NOTICE_HISTORY_MAX))));
+  }
+  await Promise.all(ops);
+  return json({ ok: true, id: targetId });
 }
 
 export default {
@@ -1950,9 +2009,9 @@ export default {
 
     // ---- [W15a] 弹窗公告（v3.51）：复用 CHD_CRED KV，写口令与凭证相同 ----
     if (path === '/api/notice') {
-      if (request.method === 'GET' || request.method === 'HEAD') return noticeRead(env);
+      if (request.method === 'GET' || request.method === 'HEAD') return noticeRead(env, url);
       if (request.method === 'POST') return noticePublish(request, env);
-      if (request.method === 'DELETE') return noticeDelete(request, env);
+      if (request.method === 'DELETE') return noticeDelete(request, env, url);
       return json({ ok: false, error: 'method_not_allowed' }, 405);
     }
 

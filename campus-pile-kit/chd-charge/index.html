@@ -9,7 +9,7 @@
     主体      设备 / 地图 / 设置三页签 DOM 与功能弹窗
     内联脚本  按 [S01]~[S43] 分节（见脚本开头分区索引）
   依赖加载顺序：
-    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=192 (defer) -> 内联脚本
+    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=193 (defer) -> 内联脚本
   维护约定：
     - 全文件 CRLF，改完核 bareLF=0；发布守门见 tools/check_release.py。
     - 升版需同步 #app-ver、所有 ?v= 与 sw.js 的 CACHE；改完本文件单独再换一次 CACHE。
@@ -34,6 +34,13 @@
        dns-prefetch（零流量、零连接，只提前查一次域名），流量/校园网下
        第一次点开地图能快 100~300ms。真正的连接预热在 boot 空闲时做。 -->
   <link rel="dns-prefetch" href="//webapi.amap.com">
+<script>
+/* v3.52 公告提速：在 <head> 就发出 /api/notice，与 HTML 剩余部分并行下载。
+   原先放在 boot() 尾部，要等 /api/cred + /api/snap + 凭证同步一串 await，
+   再加 1200ms 延时才弹，实测公告要 2.7 秒才出现。这里只缓存 Promise，
+   不动 DOM；主脚本 noticePull() 直接消费，命中 30 秒边缘缓存。 */
+window.__noticePrefetch = fetch('/api/notice').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
+</script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1">
 <style>
@@ -1323,6 +1330,21 @@
   .notice-times input{font-size:12.5px; padding:8px 9px}
   .dlg-body select{width:100%; font:inherit; font-size:13px; padding:10px 12px;
     border:1px solid var(--line-strong); border-radius:9px; background:var(--input-bg); color:var(--text)}
+  /* v3.52 历史公告列表（管理员后台内回看与撤回） */
+  .notice-hist{max-height:230px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; margin:6px 0 2px}
+  .notice-hist:empty{margin:0}
+  .notice-hist-item{border:1px solid var(--line-strong); border-radius:9px; padding:9px 11px; background:var(--card)}
+  .notice-hist-item .nh-top{display:flex; align-items:center; gap:6px; justify-content:space-between}
+  .notice-hist-item .nh-title{font-size:13px; font-weight:650; color:var(--text); min-width:0; flex:1;
+    overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .notice-hist-item .nh-meta{font-size:11px; color:var(--hint); margin-top:3px; line-height:1.5}
+  .notice-hist-item .nh-body{font-size:12px; color:var(--muted); margin-top:4px; line-height:1.55;
+    white-space:pre-wrap; word-break:break-word}
+  .notice-hist-item .nh-foot{display:flex; justify-content:flex-end; margin-top:7px}
+  .nh-btn{border:1px solid var(--line-strong); background:var(--input-bg); color:var(--text);
+    border-radius:7px; font:inherit; font-size:11.5px; padding:4px 10px; cursor:pointer}
+  .nh-btn.primary{background:var(--free-soft); border-color:var(--free-line); color:var(--free-deep)}
+  .nh-off{font-size:11px; color:var(--hint)}
   /* v3.20 违规车牌登记：两个弹窗共用这一组样式，类名一律 plate- 前缀。
      浅底淡档的字用 --free-deep，别配 --on-accent（默认皮肤它是纯白）。 */
   .plate-box{border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; background:var(--card)}
@@ -2388,7 +2410,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open>1128669064</a></div>
     </div>
     <p class="foot-note">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
-    <div id="app-ver" class="foot-ver">版本 v3.51</div>
+    <div id="app-ver" class="foot-ver">版本 v3.52</div>
   </footer>
 </div>
 
@@ -3031,7 +3053,6 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
     <div class="note" id="password-note"></div>
   </div></dialog>
 
-<!-- 扫码采设备号
 <!-- 发布弹窗公告（v3.51）：管理员后台 › 工具，解锁后才露出。
      写口令与「换一串凭证」相同（服务端 ADMIN_TOKEN），不新增口令体系。 -->
 <dialog id="dlg-notice-admin" class="sub-dlg" aria-label="发布弹窗公告">
@@ -3066,8 +3087,12 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
     </div>
     <div class="note" id="notice-admin-note"></div>
     <div class="note" id="notice-current"></div>
+    <label for="notice-hist">历史公告（最近 30 条）</label>
+    <div class="notice-hist" id="notice-hist"></div>
   </div>
-</dialog>（v2.69）：常驻弹窗而不是 scan.html 那种两屏切换——
+</dialog>
+
+<!-- 扫码采设备号（v2.69）：常驻弹窗而不是 scan.html 那种两屏切换——
      边扫边看 chips 增长，关弹窗就停摄像头（close 事件兜底，Esc 也走这里）。 -->
 <dialog id="dlg-scan" class="sub-dlg" aria-label="扫码采设备号">
   <div class="dlg-body">
@@ -3962,7 +3987,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
         （writeHistory / cloudPullDevices / cloudPushDevices）全都在 boot 的网络往返之后，
         那时 defer 脚本早已执行完。万一真的更早被调到，`typeof` 守卫会让它返回 false，
         行为是「这一次跳过云同步」，不是抛错。 -->
-<script src="sdk/workbuddy-cloud.global.js" defer></script>
+<script src="sdk/workbuddy-cloud.global.js" defer fetchpriority="low"></script>
 <!-- 🔴 2026-10-21 改：`map-data.js` 由**懒加载**改为**提前静态加载**。
      原因：`buildScope()` 的朝晖弧判据依赖 `mapAreaOf(d)`，而后者读 `window.CHD_MAP.areas`；
      但 `map-data.js` 原先**只在 `ensureAMap()` 里**被 `loadScriptOnce` 拉取
@@ -3984,7 +4009,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
      跨境往返就要 1 秒左右 —— 不带 defer 会**阻塞 HTML 解析**，首屏白屏多等一秒。
      安全前提（已核对）：页面只在函数里读 `window.CHD_MAP`（mapAreaOf / buildScope /
      ensureAMap），没有任何顶层同步读；defer 在 DOMContentLoaded 之前执行完，赶得上 boot()。 -->
-<script src="map-data.js?v=192" defer fetchpriority="low"></script>
+<script src="map-data.js?v=193" defer fetchpriority="low"></script>
 <script>
 'use strict';
 /**
@@ -8253,7 +8278,7 @@ function ensureTMap() {
       });
     };
     if (window.CHD_TMAP && window.CHD_MAP) { boot(); return; }
-    loadScriptOnce('map-data.js?v=192')
+    loadScriptOnce('map-data.js?v=193')
       .then(() => loadScriptOnce('map-tmap.js?v=172'))
       .then(boot)
       .catch(() => done(false));
@@ -8322,7 +8347,7 @@ let mapAssetsPromise = null;
 function preloadMapAssets(priority) {
   if (mapAssetsPromise) return mapAssetsPromise;
   mapAssetsPromise = loadLocalKeyOnce().then(() => {
-    const jobs = [loadScriptOnce('map-amap.js?v=182', priority)];
+    const jobs = [loadScriptOnce('map-amap.js?v=183', priority)];
     if (!window.AMap && window.CHD_AMAP_KEY && window.CHD_AMAP_SCODE) {
       window._AMapSecurityConfig = { securityJsCode: window.CHD_AMAP_SCODE };
       jobs.push(loadScriptOnce('https://webapi.amap.com/maps?v=2.0&key='
@@ -8388,11 +8413,11 @@ function ensureAMap() {
       });
     };
     if (window.CHD_AMAP && window.CHD_MAP) { boot(); return; }
-    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=192">` 加载好
+    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=193">` 加载好
        （见那里的长注释：冷启动没有它 → `mapAreaOf()` 的两个兜底同值 → 弧线判据恒真 ✗）。
        所以这里先看 `window.CHD_MAP` 在不在，在就跳过，避免重复拉一次；
        若那个静态标签**没加载成功**（例如断网中途失败），仍会走 `loadScriptOnce` 重试 ✓ */
-    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=192'))
+    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=193'))
       .then(preloadMapAssets)
       .then(boot)
       .catch(() => done(false));
@@ -12441,6 +12466,10 @@ const CHANGELOG = [
      （东门 8 台的排位是另一处，单独留一条）。下面 v3.30 那组仍封口在 v3.39。
      v3.43 扫码修复、v3.44 鸿远1区、v3.45 公路学院南都落在这一组（同一 3.4x 级，不新起组）。 */
   /* v3.51：弹窗公告功能上线（访客侧感知：重要通知会主动弹出来提醒）。 */
+  { from: 'v3.52', d: '2026-12-29', items: [
+    '公告打开就弹，不用再等；管理员后台可以回看最近 30 条历史公告，'
+      + '也能单独撤回其中某一条，页面加载也顺手提速',
+  ] },
   { from: 'v3.51', d: '2026-12-29', items: [
     '有重要通知时会主动弹窗提醒，按校区或全校发送、只在设定时间内出现；'
       + '可以点「关闭」先放一放，也可以点「不再显示当前公告」，'
@@ -13038,6 +13067,7 @@ $('changelog-open').addEventListener('click', openChangelog);
 const KEY_NOTICE_MUTE = 'cpk.notice.mute';
 const NOTICE_API = '/api/notice';
 let noticeLive = null;
+let noticeShownId = null;
 
 function noticeMuted(id) {
   try { return String(store.get(KEY_NOTICE_MUTE, '')) === String(id); } catch (e) { return false; }
@@ -13056,14 +13086,22 @@ function noticeScopeText(scope) {
 }
 function noticeMaybeShow(n) {
   if (!n || !n.id || !n.title || !n.body) return;
+  if (noticeShownId === String(n.id)) return;
   const now = Date.now();
   if (Number(n.startAt) > now || now > Number(n.endAt)) return;
   if (n.scope !== 'all' && n.scope !== getCampus()) return;
   if (noticeMuted(n.id)) return;
-  /* 别的弹窗开着时不抢焦点，等下次打开再弹 */
-  if (document.querySelector('dialog[open]')) return;
+  /* 别的弹窗开着时不抢焦点，等它关掉立刻补弹（不丢这次打开） */
+  const other = document.querySelector('dialog[open]');
+  if (other) {
+    other.addEventListener('close', () => {
+      if (!document.querySelector('dialog[open]')) noticeMaybeShow(n);
+    }, { once: true });
+    return;
+  }
   const dlg = $('notice-dialog');
   if (!dlg || typeof dlg.showModal !== 'function') return;
+  noticeShownId = String(n.id);
   noticeLive = n;
   $('notice-title').textContent = String(n.title);
   $('notice-body').textContent = String(n.body);
@@ -13076,10 +13114,14 @@ function noticeMaybeShow(n) {
 }
 async function noticePull() {
   try {
-    const r = await fetch(NOTICE_API + '?t=' + Date.now(), { cache: 'no-store' });
-    if (!r.ok) return;
-    const d = await r.json();
-    if (d && d.ok && d.notice) setTimeout(() => noticeMaybeShow(d.notice), 1200);
+    /* 🔴 每次打开都跑，不写「本次会话已弹过」标记：
+       点「关闭」只关本次，下次打开仍会再弹；只有点「不再显示当前公告」
+       才按 id 写进 localStorage，对当前设备永久静默这一条，新公告照弹。 */
+    const d = window.__noticePrefetch
+      ? await window.__noticePrefetch
+      : await fetch(NOTICE_API).then((r) => r.ok ? r.json() : null);
+    window.__noticePrefetch = null;
+    if (d && d.ok && d.notice) noticeMaybeShow(d.notice);
   } catch (e) { /* 断网 / 接口未就绪，不打扰首页 */ }
 }
 $('notice-close').addEventListener('click', () => $('notice-dialog').close());
@@ -13101,23 +13143,80 @@ function noticeAdminNote(msg, bad) {
   el.className = 'note' + (bad ? ' bad' : '');
   el.textContent = msg || '';
 }
+function noticeStatus(rec) {
+  if (rec.active === false) return '已撤回';
+  const now = Date.now();
+  if (Number(rec.startAt) > now) return '未开始';
+  if (now > Number(rec.endAt)) return '已结束';
+  return '展示中';
+}
+function noticeRenderHistory(list) {
+  const box = $('notice-hist');
+  if (!box) return;
+  box.textContent = '';
+  const arr = Array.isArray(list) ? list : [];
+  if (!arr.length) {
+    const empty = document.createElement('div');
+    empty.className = 'note';
+    empty.textContent = '还没有发过公告。';
+    box.appendChild(empty);
+    return;
+  }
+  arr.forEach((rec) => {
+    if (!rec || !rec.id) return;
+    const item = document.createElement('div');
+    item.className = 'notice-hist-item';
+    const top = document.createElement('div');
+    top.className = 'nh-top';
+    const title = document.createElement('span');
+    title.className = 'nh-title';
+    title.textContent = String(rec.title || '');
+    const tag = document.createElement('span');
+    tag.className = 'notice-tag' + (rec.level === 'warn' ? ' warn' : '');
+    tag.textContent = noticeStatus(rec);
+    top.append(title, tag);
+    const meta = document.createElement('div');
+    meta.className = 'nh-meta';
+    meta.textContent = `${noticeScopeText(rec.scope)} · ${noticeFmt(rec.startAt)} 至 ${noticeFmt(rec.endAt)}`;
+    const body = document.createElement('div');
+    body.className = 'nh-body';
+    body.textContent = String(rec.body || '').slice(0, 200);
+    item.append(top, meta, body);
+    if (rec.active !== false) {
+      const foot = document.createElement('div');
+      foot.className = 'nh-foot';
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'nh-btn';
+      btn.textContent = '撤回这条';
+      btn.addEventListener('click', () => noticeAdminSend(true, rec.id));
+      foot.appendChild(btn);
+      item.appendChild(foot);
+    }
+    box.appendChild(item);
+  });
+}
 async function noticeAdminOpen() {
   const t = noticeDefaultTimes();
   if (!$('notice-in-start').value) $('notice-in-start').value = t.start;
   if (!$('notice-in-end').value) $('notice-in-end').value = t.end;
   noticeAdminNote('');
   try {
-    const r = await fetch(NOTICE_API, { cache: 'no-store' });
+    const r = await fetch(NOTICE_API + '?history=1&t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
     const cur = d && d.notice;
     $('notice-current').textContent = cur
       ? `当前展示中：${cur.title}（${noticeScopeText(cur.scope)}，${noticeFmt(cur.startAt)} 至 ${noticeFmt(cur.endAt)}）`
       : '当前没有正在展示的公告（也可能尚未到开始时间）。';
+    noticeRenderHistory(d && d.history);
   } catch (e) { $('notice-current').textContent = ''; }
 }
-async function noticeAdminSend(isRevoke) {
+async function noticeAdminSend(isRevoke, revokeId) {
   const token = $('notice-in-token').value.trim();
   if (!token) { noticeAdminNote('请填写写口令（与更新凭证的写口令相同）。', true); return; }
+  const url = isRevoke
+    ? NOTICE_API + (revokeId ? '?id=' + encodeURIComponent(revokeId) : '')
+    : NOTICE_API;
   const opts = {
     method: isRevoke ? 'DELETE' : 'POST',
     cache: 'no-store',
@@ -13137,7 +13236,7 @@ async function noticeAdminSend(isRevoke) {
     opts.body = JSON.stringify({ title, body, scope, startAt, endAt });
   }
   try {
-    const r = await fetch(NOTICE_API, opts);
+    const r = await fetch(url, opts);
     const d = await r.json().catch(() => ({}));
     if (!r.ok || !d.ok) {
       const map = {
@@ -13150,7 +13249,7 @@ async function noticeAdminSend(isRevoke) {
       return;
     }
     $('notice-in-token').value = '';
-    noticeAdminNote(isRevoke ? '已撤回当前公告。' : '已发布，30 秒内全网生效。');
+    noticeAdminNote(isRevoke ? '已撤回公告。' : '已发布，30 秒内全网生效。');
     noticeAdminOpen();
     showToast(isRevoke ? '已撤回公告' : '公告已发布');
   } catch (e) { noticeAdminNote('连不上服务器，稍后再试。', true); }
@@ -17949,13 +18048,11 @@ async function boot() {
    * 实时查询改为「用户主动刷新」（#refresh 按钮 / 换地址）触发器。 */
   const snapOk = await paintSnapFirst();
   const firstRefresh = snapOk ? null : refresh({ force: Boolean(sync && sync.ok) });
-  /* ⚡ 2026-11-22：首屏查桩优先级最高，地图低优先级并发加载。
-   * 查询（refresh）已在上面先发出，这里紧接着预热地图脚本，但 fetchPriority='low'：
-   * 浏览器先喂饱查桩、用间隙下地图，两者并发又不抢带宽。
-   * 🔴 不能挂到 `await firstRefresh` 之后：线上一轮 20~30s，那时用户早点开地图了。
-   * 共用 Promise 保证「点开地图」复用同一份下载，不会重复拉。 */
-  warmAMap();
   const merged = await credPromise;
+  /* ⚡ v3.52：首屏关键路径（快照 + 凭证 + 公告）全部落地后再预热高德 293KB SDK，
+   * 仍以 fetchPriority='low' 并发下载，点开地图照旧秒开，但不再和公告抢带宽。
+   * 🔴 不能挂到 `await firstRefresh` 之后：线上一轮 20~30s，那时用户早点开地图了。 */
+  warmAMap();
   /* 信箱已经问过一轮了。此后 paintCred 再看到「内存里没凭证」，那就是真的没有，
      该老老实实显示粘贴指引 —— 不能再靠 cpk.had 假装有。 */
   CLOUD_TOKEN_TRIED = true;
@@ -18007,11 +18104,12 @@ async function boot() {
   if (!snapOk && merged && merged.applied && !(sync && sync.ok)) {
     refresh({ force: true });
   }
-  /* v3.51：公告与查桩无关，不 await、不挡首屏；拉取后按校区/时段/已忽略 id 决定弹不弹 */
-  noticePull();
 }
 
 boot();
+/* v3.52：公告与 boot() 里那一串查桩/凭证 await 完全并行，
+   head 的预取早已在途，这里只负责消费结果并决定弹不弹。 */
+noticePull();
 
 /* 铃铛红点：不塞进 boot() 里 —— 它只读 localStorage 和一个 hidden，
    跟网络、凭证、设备清单都无关，没必要等 boot 那串 await。

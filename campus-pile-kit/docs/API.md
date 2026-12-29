@@ -4,7 +4,7 @@
 `_routes.json` 已通配 `/api/*`，`sw.js` 明确排除 `/api/*`（不进离线缓存）。
 本文档只描述**对外行为**；改字段或路径时同步升这里的版本说明。
 
-- 文档版本：2026-12-29（v3.51 加入弹窗公告）
+- 文档版本：2026-12-29（v3.51 加入弹窗公告，v3.52 补历史公告与按 id 撤回）
 - 所有响应 `Content-Type: application/json; charset=utf-8`，`Cache-Control: no-store`
 - 时间统一用毫秒 Unix 时间戳；日与月按**北京时间 UTC+8 自然边界**
 - 车牌先归一（全角转半角、各类连字符统一、去空白、大写）再参与比较
@@ -34,12 +34,12 @@
 | POST | `/api/cred` | 写凭证，需 `x-admin-token` |
 | POST | `/api/cred/renew` | 自动续期结果上报，需 `x-admin-token` |
 | GET | `/api/ping` | 自检：只回环境变量**名**与绑定是否存在 |
-| GET / POST / DELETE | `/api/notice` | 弹窗公告读 / 发布 / 撤回（v3.51，写需 `x-admin-token`） |
+| GET / POST / DELETE | `/api/notice` | 弹窗公告读 / 发布 / 撤回（v3.51，v3.52 补历史与按 id 撤回，写需 `x-admin-token`） |
 
-## v3.51 弹窗公告
+## v3.51 弹窗公告（v3.52 补历史与撤回）
 
-存储复用 KV 绑定 `CHD_CRED` 的独立键 `notice`，**不新增绑定**；
-写权限与 `POST /api/cred` 共用 `ADMIN_TOKEN` 与同一套失败计数。
+存储复用 KV 绑定 `CHD_CRED` 的独立键 `notice`（当前一条）与 `notice_history`（最近 30 条），
+**不新增绑定**；写权限与 `POST /api/cred` 共用 `ADMIN_TOKEN` 与同一套失败计数。
 
 | 口径 | 值 |
 |---|---|
@@ -47,12 +47,15 @@
 | 展示时段 | `startAt <= now <= endAt`，毫秒 Unix 时间戳，精确到分钟（前端 `datetime-local` 转换） |
 | 单次最长展示 | 366 天（`bad_time`） |
 | 浏览器缓存 | `GET` 为 `public, max-age=30`；写操作 `no-store` |
-| 客户端去重 | 按 `notice.id` 记「不再显示当前公告」，每次发布生成新 id，不影响下一条 |
+| 历史条数 | `notice_history` 保留最近 30 条，发布时追加、撤回时标 `active:false` |
+| 客户端去重 | 按 `notice.id` 记「不再显示当前公告」，每次发布生成新 id，不影响下一条；每次打开页面都重新拉取，点「关闭」不写记忆 |
 
 ### `GET /api/notice`
 
 返回 `{ ok: true, notice: <对象|null> }`；不在展示时段内或已撤回时 `notice` 为 `null`。
 公告对象字段：`{ id, title, body, scope, startAt, endAt, level, ts, active }`。
+带 `?history=1` 时额外返回 `history: [<公告对象>...]`（按发布时间倒序，最多 30 条；
+日常访客请求不带该参数，响应仍是几十字节）。
 
 ### `POST /api/notice`
 
@@ -62,7 +65,10 @@
 
 ### `DELETE /api/notice`
 
-请求头 `x-admin-token: <ADMIN_TOKEN>`；删除 KV 键，返回 `{ ok: true }`。
+请求头 `x-admin-token: <ADMIN_TOKEN>`。
+不带参数时撤回当前展示中的公告（兼容 v3.51）；带 `?id=<公告 id>` 时撤回指定那条。
+两种写法都会把历史里对应条目标为 `active:false`，若命中当前键则一并删除 `notice`。
+返回 `{ ok: true, id: <被撤回的 id> }`。
 
 错误码：`400 empty_notice / bad_scope / bad_time / bad_json`、`401 bad_token`、
 `429 too_many_attempts`、`501 kv_not_bound / token_not_set`。

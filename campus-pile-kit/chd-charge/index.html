@@ -9,7 +9,7 @@
     主体      设备 / 地图 / 设置三页签 DOM 与功能弹窗
     内联脚本  按 [S01]~[S43] 分节（见脚本开头分区索引）
   依赖加载顺序：
-    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=194 (defer) -> 内联脚本
+    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=195 (defer) -> 内联脚本
   维护约定：
     - 全文件 CRLF，改完核 bareLF=0；发布守门见 tools/check_release.py。
     - 升版需同步 #app-ver、所有 ?v= 与 sw.js 的 CACHE；改完本文件单独再换一次 CACHE。
@@ -47,7 +47,7 @@ window.__noticePrefetch = fetch('/api/notice').then(function(r){ return r.ok ? r
    版本不一致就带 ?__up=1 自动重载，不等 SW update、不等用户点刷新。 */
 window.__verPrefetch = fetch('/version.json', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
 /* 当前页面所属的 SW 缓存壳；与 sw.js CACHE 同步，让「只换壳不升版」也能被探测到。 */
-window.__shell = 'campus-pile-v314';
+window.__shell = 'campus-pile-v315';
 </script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1">
@@ -1367,6 +1367,14 @@ window.__shell = 'campus-pile-v314';
   .qstat-tb th{color:var(--hint); font-weight:600; position:sticky; top:0; background:var(--card)}
   .qstat-tb td:last-child{font-weight:700; color:var(--text)}
   .qstat-empty{padding:14px; text-align:center; color:var(--hint); font-size:12.5px}
+  /* v3.54：刷新次数横向对比条（参考一周回顾的 .usage-chart，沿用同一套 CSS 变量） */
+  .qstat-bars{border:1px solid var(--line); border-radius:9px; padding:8px 10px; background:var(--card)}
+  .qstat-bar{display:grid; grid-template-columns:minmax(88px, 38%) 1fr 34px; align-items:center;
+    gap:8px; font-size:11.5px; padding:4px 0; color:var(--muted)}
+  .qstat-bar span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .qstat-bar i{display:block; height:9px; border-radius:3px; background:var(--free-deep); min-width:2px}
+  .qstat-bar b{text-align:right; color:var(--text); font-weight:700; font-variant-numeric:tabular-nums}
+  .qstat-bar.zero i{background:var(--line)}
   /* v3.20 违规车牌登记：两个弹窗共用这一组样式，类名一律 plate- 前缀。
      浅底淡档的字用 --free-deep，别配 --on-accent（默认皮肤它是纯白）。 */
   .plate-box{border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; background:var(--card)}
@@ -2432,7 +2440,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open>1128669064</a></div>
     </div>
     <p class="foot-note">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
-    <div id="app-ver" class="foot-ver">版本 v3.53</div>
+    <div id="app-ver" class="foot-ver">版本 v3.54</div>
   </footer>
 </div>
 
@@ -2937,6 +2945,14 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       </div>
       <p class="note" id="qstat-summary" style="margin-top:8px"></p>
       <p class="note" id="qstat-note"></p>
+      <h3 class="usage-sec" id="qstat-hours-title">各时段刷新次数</h3>
+      <div class="usage-chart" id="qstat-hours"></div>
+      <h3 class="usage-sec">近 7 天 × 24 时段刷新热力</h3>
+      <div class="usage-chart" id="qstat-heat"></div>
+      <h3 class="usage-sec">各校区刷新次数对比</h3>
+      <div class="qstat-bars" id="qstat-campus-bars"></div>
+      <h3 class="usage-sec">各区域刷新次数对比</h3>
+      <div class="qstat-bars" id="qstat-area-bars"></div>
       <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">按校区</p>
       <div class="qstat-wrap" id="qstat-campus"></div>
       <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">按位置</p>
@@ -4070,7 +4086,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
      跨境往返就要 1 秒左右 —— 不带 defer 会**阻塞 HTML 解析**，首屏白屏多等一秒。
      安全前提（已核对）：页面只在函数里读 `window.CHD_MAP`（mapAreaOf / buildScope /
      ensureAMap），没有任何顶层同步读；defer 在 DOMContentLoaded 之前执行完，赶得上 boot()。 -->
-<script src="map-data.js?v=194" defer fetchpriority="low"></script>
+<script src="map-data.js?v=195" defer fetchpriority="low"></script>
 <script>
 'use strict';
 /**
@@ -8371,7 +8387,7 @@ function ensureTMap() {
       });
     };
     if (window.CHD_TMAP && window.CHD_MAP) { boot(); return; }
-    loadScriptOnce('map-data.js?v=194')
+    loadScriptOnce('map-data.js?v=195')
       .then(() => loadScriptOnce('map-tmap.js?v=172'))
       .then(boot)
       .catch(() => done(false));
@@ -8506,11 +8522,11 @@ function ensureAMap() {
       });
     };
     if (window.CHD_AMAP && window.CHD_MAP) { boot(); return; }
-    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=194">` 加载好
+    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=195">` 加载好
        （见那里的长注释：冷启动没有它 → `mapAreaOf()` 的两个兜底同值 → 弧线判据恒真 ✗）。
        所以这里先看 `window.CHD_MAP` 在不在，在就跳过，避免重复拉一次；
        若那个静态标签**没加载成功**（例如断网中途失败），仍会走 `loadScriptOnce` 重试 ✓ */
-    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=194'))
+    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=195'))
       .then(preloadMapAssets)
       .then(boot)
       .catch(() => done(false));
@@ -12556,7 +12572,7 @@ const CHANGELOG = [
   { from: 'v3.50', d: '2026-12-08 ~ 12-29', items: [
     /* v3.53：版本自动换新 + 管理员查询数据统计 */
     '页面发现新版本会自动换上，不用再手动刷新；管理员后台新增「查询数据统计」，'
-      + '按天查看各校区、各位置的查询次数',
+      + '按天查看各时段、各校区、各位置的刷新次数与对比图',
     '有重要通知时会主动弹窗提醒（打开页面就弹，不用再等），按校区或全校发送、'
       + '只在设定时间内出现，同时发多条会依次弹出；点「关闭」先放一放，'
       + '点「不再显示当前公告」只对这一条生效、之后的新通知照样会提醒。'
@@ -16632,6 +16648,72 @@ SET_ENTRIES.forEach((e) => {
       + rows.map((r) => '<tr>' + cols.map((c) => '<td>' + escapeHtml(r[c.k] == null ? '' : r[c.k]) + '</td>').join('') + '</tr>').join('')
       + '</tbody></table>';
   }
+  /* v3.54：24 时段刷新柱状图（沿用一周回顾 rvBuildBars 的画法与配色变量）。 */
+  function qBars24(hours) {
+    const hs = hours && hours.length === 24 ? hours : [];
+    const max = hs.reduce((m, x) => Math.max(m, x.cnt || 0), 0) || 1;
+    const W = 320, H = 172, padL = 26, padR = 10, padT = 14, padB = 34;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const step = plotW / 24, barW = Math.max(4, step * 0.6);
+    const yOf = (v) => padT + (1 - v / max) * plotH;
+    const parts = ['<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="24小时刷新次数柱状图">'];
+    for (let k = 0; k <= 2; k++) {
+      const val = Math.round(max * k / 2), yy = yOf(val);
+      parts.push('<line x1="' + padL + '" y1="' + yy.toFixed(1) + '" x2="' + (W - padR) + '" y2="' + yy.toFixed(1) + '" stroke="var(--line)" stroke-width="1"/>');
+      parts.push('<text x="' + (padL - 4) + '" y="' + (yy + 3).toFixed(1) + '" font-size="8" fill="var(--hint)" text-anchor="end">' + val + '</text>');
+    }
+    hs.forEach((s, h) => {
+      const cx = padL + h * step + step / 2, x0 = cx - barW / 2;
+      if (!s.cnt) {
+        parts.push('<rect x="' + x0.toFixed(1) + '" y="' + (padT + plotH - 2) + '" width="' + barW.toFixed(1) + '" height="2" rx="1" fill="var(--line-strong)"/>');
+      } else {
+        const yy = yOf(s.cnt);
+        parts.push('<rect x="' + x0.toFixed(1) + '" y="' + yy.toFixed(1) + '" width="' + barW.toFixed(1)
+          + '" height="' + Math.max(2, padT + plotH - yy).toFixed(1) + '" rx="1.6" fill="var(--free-deep)" fill-opacity="'
+          + (0.45 + 0.5 * s.cnt / max).toFixed(2) + '"/>');
+      }
+      if (h % 3 === 0) parts.push('<text x="' + cx.toFixed(1) + '" y="' + (padT + plotH + 13) + '" font-size="8" fill="var(--hint)" text-anchor="middle">' + h + '</text>');
+    });
+    parts.push('<text x="' + padL + '" y="' + (H - 4) + '" font-size="7.5" fill="var(--hint)">时（北京时间）</text>');
+    parts.push('<text x="' + (W - padR) + '" y="' + (H - 4) + '" font-size="7.5" fill="var(--hint)" text-anchor="end">灰线 = 该时段无刷新</text>');
+    parts.push('</svg>');
+    return parts.join('');
+  }
+  /* v3.54：近 7 天 × 24 时段热力图（沿用一周回顾 rvBuildHeat 的网格）。 */
+  function qHeat7(trend) {
+    const rows = trend && trend.length ? trend.slice(-7) : [];
+    if (!rows.length) return '<div class="qstat-empty">还没有时段数据，从现在开始攒。</div>';
+    const max = rows.reduce((m, r) => Math.max(m, ...(r.hours || [])), 0) || 1;
+    const W = 320, labelW = 40, rightPad = 4, topPad = 4;
+    const cellW = (W - labelW - rightPad) / 24, rowH = 15, cellH = 12;
+    const H = topPad + rows.length * rowH + 14;
+    const parts = ['<svg viewBox="0 0 ' + W + ' ' + H + '" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="近七天各时段刷新热力图">'];
+    rows.forEach((r, i) => {
+      const yy = topPad + i * rowH;
+      parts.push('<text x="' + (labelW - 6) + '" y="' + (yy + 9) + '" font-size="8.4" fill="var(--hint)" text-anchor="end">' + escapeHtml(String(r.day).slice(5)) + '</text>');
+      for (let h = 0; h < 24; h++) {
+        const cnt = (r.hours && r.hours[h]) || 0;
+        const x0 = labelW + h * cellW + 0.6;
+        parts.push('<rect x="' + x0.toFixed(1) + '" y="' + yy + '" width="' + Math.max(1, cellW - 1.2).toFixed(1)
+          + '" height="' + cellH + '" rx="1.5" fill="' + (cnt ? 'var(--free-deep)' : 'var(--line)')
+          + (cnt ? '" fill-opacity="' + (0.14 + 0.76 * cnt / max).toFixed(2) : '') + '"/>');
+      }
+    });
+    for (const h of [0, 6, 12, 18, 23]) {
+      parts.push('<text x="' + (labelW + h * cellW + cellW / 2).toFixed(1) + '" y="' + (H - 3) + '" font-size="7.5" fill="var(--hint)" text-anchor="middle">' + h + '</text>');
+    }
+    parts.push('</svg>');
+    return parts.join('');
+  }
+  /* v3.54：各校区 / 各区域横向条形对比，按次数降序。 */
+  function qCompare(rows, emptyMsg) {
+    if (!rows || !rows.length) return '<div class="qstat-empty">' + escapeHtml(emptyMsg) + '</div>';
+    const max = rows.reduce((m, r) => Math.max(m, r.cnt || 0), 0) || 1;
+    return rows.map((r) => '<div class="qstat-bar' + (r.cnt ? '' : ' zero') + '">'
+      + '<span title="' + escapeHtml(r.name) + '">' + escapeHtml(r.name) + '</span>'
+      + '<i style="width:' + (r.cnt ? Math.max(3, r.cnt / max * 100).toFixed(1) : 2) + '%"></i>'
+      + '<b>' + escapeHtml(r.cnt || 0) + '</b></div>').join('');
+  }
   function qRender(d) {
     const days = d.days || [];
     const dayOpts = d.day && days.indexOf(d.day) < 0 ? [d.day].concat(days) : days;
@@ -16643,7 +16725,12 @@ SET_ENTRIES.forEach((e) => {
     const webCnt = (srcs.find((s) => s.src === 'web') || {}).cnt || 0;
     const mychuCnt = (srcs.find((s) => s.src === 'mychu') || {}).cnt || 0;
     qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次刷新查询（网页 ' + webCnt + ' / my_chu ' + mychuCnt + '）');
-    qText('qstat-note', '口径：只统计主动刷新（点刷新 / 切地址 / 强制刷新），不含首屏快照、后台自动采集与自动补查；my_chu 按 Dart 客户端识别，同设备每分钟最多记 1 次，不分区单列。');
+    qText('qstat-note', '口径：只统计主动刷新（点刷新 / 切地址 / 强制刷新），不含首屏快照、后台自动采集与自动补查；my_chu 按 Dart 客户端识别，同设备每分钟最多记 1 次，不分区单列。时段维度按北京时间小时，从 v3.54 起开始记录。');
+    $('qstat-hours-title').textContent = d.day + ' 各时段刷新次数';
+    $('qstat-hours').innerHTML = qBars24(d.hours || []);
+    $('qstat-heat').innerHTML = qHeat7(d.hourTrend || []);
+    $('qstat-campus-bars').innerHTML = qCompare(cs, '这一天还没有刷新记录。');
+    $('qstat-area-bars').innerHTML = qCompare(d.areas || [], '这一天还没有刷新记录。');
     const campusCols = [{ k: 'name', t: '校区' }, { k: 'cnt', t: '刷新次数' }];
     const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'cnt', t: '刷新次数' }];
     $('qstat-campus').innerHTML = qTable(cs, campusCols, '这一天还没有刷新记录。');

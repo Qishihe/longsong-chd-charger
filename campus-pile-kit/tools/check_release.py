@@ -607,6 +607,16 @@ def main():
             and "escapeHtml(r[c.k] == null ? '' : r[c.k])" in ix_code
             and "snap: 0" in worker,
             "自动换新比对 shell（只换壳也生效），统计响应兼容旧版首屏列且表格空值不漏 undefined")
+    c.check("CREATE TABLE IF NOT EXISTS qstat_hour" in worker
+            and "function qstatHour" in worker
+            and "hours, hourTrend," in worker
+            and "qstat_hour" in read("API.md", KIT / "docs")
+            and "hourTrend" in read("API.md", KIT / "docs")
+            and 'id="qstat-hours"' in ix and 'id="qstat-heat"' in ix
+            and 'id="qstat-campus-bars"' in ix and 'id="qstat-area-bars"' in ix
+            and "function qBars24" in ix_code and "function qHeat7" in ix_code
+            and "function qCompare" in ix_code,
+            "统计后台按北京时间小时落库，提供 24 时段柱状、7×24 热力与校区/区域横向对比图")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

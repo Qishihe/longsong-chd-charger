@@ -1154,6 +1154,11 @@ const PLATE_DDL = [
   'CREATE TABLE IF NOT EXISTS qstat_mychu_dedup('
     + 'bucket INTEGER NOT NULL, iph TEXT NOT NULL, kind TEXT NOT NULL,'
     + ' PRIMARY KEY(bucket, iph, kind))',
+  /* v3.54：时段维度聚合（北京时间小时），只存 cnt，不存明细/IP。 */
+  'CREATE TABLE IF NOT EXISTS qstat_hour('
+    + 'day TEXT NOT NULL, hour INTEGER NOT NULL, campus TEXT NOT NULL,'
+    + ' area TEXT NOT NULL, src TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,'
+    + ' PRIMARY KEY(day, hour, campus, area, src))',
 ];
 let plateSchemaReady = false;
 
@@ -1219,6 +1224,10 @@ for (const loc in QSTAT_AREAS) QSTAT_BY_KEY[QSTAT_AREAS[loc].area] = QSTAT_AREAS
 function qstatDay(ts) {
   return new Date((ts || Date.now()) + 8 * 3600000).toISOString().slice(0, 10);
 }
+/** 北京时间自然小时 0~23。 */
+function qstatHour(ts) {
+  return new Date((ts || Date.now()) + 8 * 3600000).getUTCHours();
+}
 
 /** POST /api/query-log：前端查询动作埋点，写失败绝不阻断查桩。 */
 async function queryLogWrite(request, url, env) {
@@ -1237,12 +1246,17 @@ async function queryLogWrite(request, url, env) {
   }
   const campus = meta ? meta.campus : loc;
   const area = meta ? meta.area : loc;
+  const now = Date.now();
   try {
     await plateInit(env.PLATE_DB);
     await env.PLATE_DB.prepare(
       'INSERT INTO qstat_day(day,campus,area,kind,cnt) VALUES(?,?,?,?,1)'
       + ' ON CONFLICT(day,campus,area,kind) DO UPDATE SET cnt=cnt+1'
-    ).bind(qstatDay(Date.now()), campus, area, kind).run();
+    ).bind(qstatDay(now), campus, area, kind).run();
+    await env.PLATE_DB.prepare(
+      'INSERT INTO qstat_hour(day,hour,campus,area,src,cnt) VALUES(?,?,?,?,?,1)'
+      + ' ON CONFLICT(day,hour,campus,area,src) DO UPDATE SET cnt=cnt+1'
+    ).bind(qstatDay(now), qstatHour(now), campus, area, 'web').run();
     return json({ ok: true });
   } catch (e) {
     console.error('[qstat] 写入失败', e);
@@ -1279,6 +1293,10 @@ async function qstatMychuHit(request, env, kind) {
       'INSERT INTO qstat_mychu_day(day,campus,area,kind,cnt) VALUES(?,?,?,?,1)'
       + ' ON CONFLICT(day,campus,area,kind) DO UPDATE SET cnt=cnt+1'
     ).bind(qstatDay(now), 'all', '全部', kind).run();
+    await env.PLATE_DB.prepare(
+      'INSERT INTO qstat_hour(day,hour,campus,area,src,cnt) VALUES(?,?,?,?,?,1)'
+      + ' ON CONFLICT(day,hour,campus,area,src) DO UPDATE SET cnt=cnt+1'
+    ).bind(qstatDay(now), qstatHour(now), 'all', '全部', 'mychu').run();
     /* 概率清理 5 分钟前的桶，表恒小；写失败不影响计数。 */
     if (Math.random() < 0.02) {
       await env.PLATE_DB.prepare('DELETE FROM qstat_mychu_dedup WHERE bucket < ?')
@@ -1346,8 +1364,32 @@ async function queryStatsRead(request, url, env) {
       c.refresh += cnt;
       campusMap.set(r.campus, c);
     }
+    /* 时段维度：近 7 天 × 24 小时按来源聚合，供后台画柱状/热力图。 */
+    const hrSince = qstatDay(Date.now() - 7 * 86400000);
+    const hrs = await env.PLATE_DB.prepare(
+      'SELECT day,hour,src,SUM(cnt) AS cnt FROM qstat_hour WHERE day >= ?'
+      + ' GROUP BY day,hour,src ORDER BY day DESC'
+    ).bind(hrSince).all();
+    const hours = Array.from({ length: 24 }, (_, h) => ({ h, cnt: 0, web: 0, mychu: 0 }));
+    const weekMap = new Map();
+    for (const r of (hrs && hrs.results) || []) {
+      const cnt = Number(r.cnt || 0);
+      const h = Number(r.hour);
+      if (h < 0 || h > 23) continue;
+      const src = r.src === 'mychu' ? 'mychu' : 'web';
+      if (r.day === day) {
+        hours[h][src] += cnt;
+        hours[h].cnt += cnt;
+      }
+      const w = weekMap.get(r.day) || { day: r.day, hours: Array(24).fill(0), cnt: 0 };
+      w.hours[h] += cnt;
+      w.cnt += cnt;
+      weekMap.set(r.day, w);
+    }
+    const hourTrend = [...weekMap.values()].sort((a, b) => (a.day < b.day ? -1 : 1));
     const resp = json({
       ok: true, day, total,
+      hours, hourTrend,
       sources: [
         { src: 'web', name: '网页', cnt: srcMap.web },
         { src: 'mychu', name: 'my_chu', cnt: srcMap.mychu },

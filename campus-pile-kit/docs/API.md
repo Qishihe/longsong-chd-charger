@@ -280,9 +280,11 @@
 建议的最小处置顺序：单独同意文案 + 申诉渠道 → Turnstile 或等价人机校验 →
 审计表清理与月汇总重算 → 监控告警 / 独立 CF 账号。
 
-## v3.53 查询数据统计
+## v3.53 查询数据统计（v3.54 补时段维度）
 
-复用 `PLATE_DB` 的 `qstat_day(day, campus, area, kind, cnt)` 聚合表，不新增绑定；
+复用 `PLATE_DB` 的 `qstat_day(day, campus, area, kind, cnt)` 与
+`qstat_hour(day, hour, campus, area, src, cnt)` 聚合表，不新增绑定；
+`qstat_hour` 从 v3.54 起按北京时间自然小时记录刷新次数，历史数据没有时段维度。
 **只存按天×校区×位置×动作的累计数，不存明细、IP 或任何个人信息**。
 日期按北京时间 UTC+8 自然日（`YYYY-MM-DD`），避免 UTC 早上 8 点换天。
 
@@ -300,8 +302,11 @@ my_chu 客户端零改动接入（v3.53.1，v3.53.2 收窄为只记刷新）：W
   不含首屏快照、后台 `chd-snap` 每分钟自动采数与自动补查，也不按 `/api/pile` 批次放大。
 - `GET /api/admin/query-stats?day=YYYY-MM-DD`：鉴权复用 `ADMIN_TOKEN` + `x-admin-token`
   与失败计数；`day` 缺省为北京时间今天。返回
-  `{ ok, day, total, sources[], mychuStat, campuses[], areas[], days[], trend[], campusNames }`，
+  `{ ok, day, total, sources[], mychuStat, hours[], hourTrend[], campuses[], areas[], days[], trend[], campusNames }`，
   其中 `campuses` / `areas` 只统计网页刷新，均含 `cnt` 并按 `cnt` 降序；
   `sources` 为当日网页与 my_chu 各自的合计，`mychuStat` 为 my_chu 的
-  `{ refresh, cnt }` 单列统计；历史 `snap` 行读取时一并忽略。
+  `{ refresh, cnt, snap:0 }` 单列统计（`snap:0` 兼容旧版 HTML）；历史 `snap` 行读取时一并忽略。
   `days` 与 `trend` 覆盖近 30 天，`cache-control: no-store`。
+  v3.54 新增：`hours` 为所选 `day` 的 24 小时数组 `[{ h, cnt, web, mychu }]`，
+  `hourTrend` 为近 7 天 `[{ day, hours:[24], cnt }]`（全来源合计，供柱状/热力图）；
+  时段按北京时间自然小时，从 v3.54 起记录，历史无时段维度（读出来为 0）。

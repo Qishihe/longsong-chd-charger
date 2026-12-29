@@ -14,7 +14,7 @@
    v305 → v306（2026-12-29 v3.52：多条公告并存依次弹出，仅换壳）
    v304 → v305（2026-12-29 v3.52：公告关闭按钮黑色焦点圈修复，仅换壳）
    v303 → v304（2026-12-29 v3.52：更新公告按每十个合并归档，仅换壳）
-   v302 → v303（2026-12-29 v3.52：公告提速 + 历史公告与撤回，SHELL 的 map-data.js?v=194 同步）
+   v302 → v303（2026-12-29 v3.52：公告提速 + 历史公告与撤回，SHELL 的 map-data.js?v=195 同步）
    v301 → v302（2026-12-29 v3.51：弹窗公告上线，页面与 SHELL 的 map-data.js?v=192 同步）
    v296 → v297（2026-12-08 v3.50：/api/snap 开一个**极窄**的口子做 SWR ——
                   只认 `?area=<区>` 的 GET、排除 refresh=1、只存 ok 且 areas 为数组的完整响应。
@@ -450,7 +450,7 @@
    地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
    页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
 /* v309 → v310（2026-12-29 v3.53）：管理员查询数据统计上线，
-   页面 #app-ver、?v= 与 SHELL 的 map-data.js?v=194 同步升号。 */
+   页面 #app-ver、?v= 与 SHELL 的 map-data.js?v=195 同步升号。 */
 /* v310 → v311（2026-12-29 v3.53 续）：统计后台补 my_chu 来源列；
    改了 index.html，按发布红线单独再换一次壳。 */
 /* v311 → v312（2026-12-29 v3.53 续）：my_chu 从「全部」行拆出，后台单列展示；
@@ -459,7 +459,9 @@
    改了 index.html，按发布红线单独再换一次壳。 */
 /* v313 → v314（2026-12-29 v3.53 续）：自动换新改比对 shell（只换壳也生效），
    统计响应补 snap:0 兼容旧 HTML，qTable 空值兜底；改了 index.html 再换一次壳。 */
-const CACHE = 'campus-pile-v314';
+/* v314 → v315（2026-12-29 v3.54）：统计后台补各时段刷新与校区/区域对比图，
+   页面 #app-ver、?v=、__shell 与 SHELL 的 map-data.js?v=195 同步升号。 */
+const CACHE = 'campus-pile-v315';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，
@@ -523,7 +525,7 @@ const SHELL = [
      `mapAreaOf()` 与 `arcArea` 落到**同一个兜底值**，判据恒真，
      朝晖弧于是多画 20号楼(E-*) 与物流(W-*) 的桩（74 个点、24 个重合槽）✗
      （修好后应为 38 个节点 = 36 点 + 2 弧线） */
-  './map-data.js?v=194',
+  './map-data.js?v=195',
 ];
 
 self.addEventListener('install', (event) => {

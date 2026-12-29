@@ -10,6 +10,7 @@
    只改 install 里的逻辑、不动这个名字，**已装用户的旧壳不会重来一遍** ✗
    v88 → v89（2026-10-22：SHELL 补 map-data.js + addAll 改逐条 add）
    v90 → v91（2026-10-22：fetch 里排除 /api/**，否则凭证信箱会被缓存钉死）
+   v301 → v302（2026-12-29 v3.51：弹窗公告上线，页面与 SHELL 的 map-data.js?v=192 同步）
    v296 → v297（2026-12-08 v3.50：/api/snap 开一个**极窄**的口子做 SWR ——
                   只认 `?area=<区>` 的 GET、排除 refresh=1、只存 ok 且 areas 为数组的完整响应。
                   60 秒内纯回放（零请求）、5 分钟内 stale-while-revalidate、
@@ -443,7 +444,7 @@
 /* v289 → v290（2026-11-29 v3.46 勘误）：9号楼 J-10/11/12 三台原先写成同一坐标，
    地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
    页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
-const CACHE = 'campus-pile-v301';
+const CACHE = 'campus-pile-v302';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，
@@ -502,7 +503,7 @@ const SHELL = [
      `mapAreaOf()` 与 `arcArea` 落到**同一个兜底值**，判据恒真，
      朝晖弧于是多画 20号楼(E-*) 与物流(W-*) 的桩（74 个点、24 个重合槽）✗
      （修好后应为 38 个节点 = 36 点 + 2 弧线） */
-  './map-data.js?v=191',
+  './map-data.js?v=192',
 ];
 
 self.addEventListener('install', (event) => {

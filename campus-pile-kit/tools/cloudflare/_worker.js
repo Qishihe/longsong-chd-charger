@@ -38,10 +38,11 @@
  *   POST /api/admin/plate/revoke   管理员撤销
  *   POST /api/cred/renew           自动续期结果上报
  *   GET|POST /api/cred             凭证元数据读 / 密文与明文凭证写
+ *   GET|POST|DELETE /api/notice    弹窗公告读 / 发布 / 撤回（v3.51）
  *
  * 代码组织（按出现顺序编号 [W01]~[W15]，见各分节标题）：
  *   常量与回源配置 → 查询代理与限流 → 来源校验 → 凭证与鉴权 →
- *   快照反代 → 退役路径 → 车牌 D1 与加密 → 路由入口 fetch()
+ *   快照反代 → 退役路径 → 车牌 D1 与加密 → 公告与路由入口 fetch()
  *
  * 维护约定：
  *   - 所有公开函数使用 JSDoc（@param / @returns）；注释中保留 🔴 事故档案，勿删。
@@ -58,6 +59,12 @@ const KEY_TOK = 'cred_tok';   // 明文凭证，**只在 Worker 内部读**，�
  *     一旦混进 `cred`，改返回体时很容易连密文一起带出去。
  * 写入频率很低：未过期时 cred_autorenew 静默退出、根本不上报，只有真过期那几天才写。 */
 const KEY_RENEW = 'cred_renew';
+/* 弹窗公告（v3.51）。和凭证共用一个 KV 命名空间，不新增绑定：
+ * 发布频率极低（一天顶几次），读写量都远在免费额度内；也可以一键 DELETE 撤回。
+ * 每条公告有独立 id，客户端按 id 记「不再显示」，新公告 id 不同照常弹。 */
+const KEY_NOTICE = 'notice';
+const NOTICE_SCOPES = new Set(['all', 'weishui', 'beiyuan', 'nanyuan', 'yanta', 'xiaozhai']);
+const NOTICE_TTL_MAX = 366 * 24 * 60 * 60 * 1000;   // 单次最长展示一年，防手滑把年份填错
 const MAX_BODY = 64 * 1024;   // 密文上限 64 KB，够放巨长的凭证串
 const MAX_FAILS = 10;         // 每窗口最多失败次数
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
@@ -1741,6 +1748,108 @@ async function plateRevoke(request, env) {
   return json({ ok: true, removed, ym: ymForMonth, day: day || '', campus });
 }
 
+/* ---------------- [W15a] 弹窗公告（v3.51） ----------------
+ * 设计要点：
+ *   · 存 KV 键 `notice`，免新增绑定；GET 只回当前展示时段内的一条。
+ *   · 发布/撤回复用 ADMIN_TOKEN + 同一套失败计数，和 /api/cred 一条防线。
+ *   · 每次发布生成新 id，客户端按 id 记「不再显示当前公告」——
+ *     旧的忽略记录只对那条生效，下一条公告照弹（产品硬要求）。
+ *   · 展示时段精确到分钟，前端 datetime-local 转毫秒时间戳，服务端只比 epoch，
+ *     不猜时区；endAt 留给服务端校验，避免客户端把「一直展示」写成永久垃圾。
+ */
+
+/**
+ * 公告写操作鉴权：与 POST /api/cred 共用 ADMIN_TOKEN 与失败计数。
+ * @param {Request} request - 当前请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response|null>} 不通过时返回错误响应，通过返回 null。
+ */
+async function noticeAdminOk(request, env) {
+  if (!env.CHD_CRED) return json({ ok: false, error: 'kv_not_bound' }, 501);
+  if (!env.ADMIN_TOKEN) return json({ ok: false, error: 'token_not_set' }, 501);
+  const ip = clientIp(request);
+  if (tooMany(ip)) return json({ ok: false, error: 'too_many_attempts' }, 429);
+  const given = request.headers.get('x-admin-token') || '';
+  if (!(await safeEqual(given, env.ADMIN_TOKEN))) {
+    bumpFail(ip);
+    return json({ ok: false, error: 'bad_token' }, 401);
+  }
+  fails.delete(ip);
+  return null;
+}
+
+/**
+ * 读当前时段内的公告；不在展示时段内回 notice:null。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} 公告 JSON 响应（30 秒边缘缓存）。
+ */
+async function noticeRead(env) {
+  let rec = null;
+  try {
+    const raw = await env.CHD_CRED.get(KEY_NOTICE);
+    if (raw) rec = JSON.parse(raw);
+  } catch (e) { rec = null; }
+  const now = Date.now();
+  const live = rec && rec.active !== false && rec.id && rec.title && rec.body
+    && Number(rec.startAt) <= now && now <= Number(rec.endAt) ? rec : null;
+  const res = json({ ok: true, notice: live });
+  /* 🔴 caches.default.put 的副本响应头不能带 no-store / private / Set-Cookie
+     （CF 413 拒存），这条 GET 单独放宽到 public, max-age=30。 */
+  res.headers.set('cache-control', 'public, max-age=30');
+  return res;
+}
+
+/**
+ * 发布新公告：每次生成全新 id，供客户端按 id 去重。
+ * @param {Request} request - 当前请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} 发布结果。
+ */
+async function noticePublish(request, env) {
+  const denied = await noticeAdminOk(request, env);
+  if (denied) return denied;
+  let body;
+  try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'bad_json' }, 400); }
+  if (!body || typeof body !== 'object') return json({ ok: false, error: 'bad_json' }, 400);
+  const title = typeof body.title === 'string' ? body.title.trim().slice(0, 80) : '';
+  const text = typeof body.body === 'string' ? body.body.trim().slice(0, 1000) : '';
+  const scope = typeof body.scope === 'string' ? body.scope.trim() : '';
+  const startAt = Number(body.startAt);
+  const endAt = Number(body.endAt);
+  if (!title || !text) return json({ ok: false, error: 'empty_notice' }, 400);
+  if (!NOTICE_SCOPES.has(scope)) return json({ ok: false, error: 'bad_scope' }, 400);
+  if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || startAt <= 0
+      || endAt <= startAt || endAt - startAt > NOTICE_TTL_MAX) {
+    return json({ ok: false, error: 'bad_time' }, 400);
+  }
+  const rec = {
+    id: 'n' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+    title,
+    body: text,
+    scope,
+    startAt: Math.floor(startAt),
+    endAt: Math.floor(endAt),
+    level: body.level === 'warn' ? 'warn' : 'info',
+    ts: Date.now(),
+    active: true,
+  };
+  await env.CHD_CRED.put(KEY_NOTICE, JSON.stringify(rec));
+  return json({ ok: true, notice: rec });
+}
+
+/**
+ * 撤回当前公告（KV 删除键，下一次 GET 即回 null）。
+ * @param {Request} request - 当前请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} 撤回结果。
+ */
+async function noticeDelete(request, env) {
+  const denied = await noticeAdminOk(request, env);
+  if (denied) return denied;
+  await env.CHD_CRED.delete(KEY_NOTICE);
+  return json({ ok: true });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -1837,6 +1946,14 @@ export default {
       };
       await env.CHD_CRED.put(KEY_RENEW, JSON.stringify(rec));
       return json({ ok: true, rec });
+    }
+
+    // ---- [W15a] 弹窗公告（v3.51）：复用 CHD_CRED KV，写口令与凭证相同 ----
+    if (path === '/api/notice') {
+      if (request.method === 'GET' || request.method === 'HEAD') return noticeRead(env);
+      if (request.method === 'POST') return noticePublish(request, env);
+      if (request.method === 'DELETE') return noticeDelete(request, env);
+      return json({ ok: false, error: 'method_not_allowed' }, 405);
     }
 
     if (path !== '/api/cred') return json({ ok: false, error: 'not_found' }, 404);

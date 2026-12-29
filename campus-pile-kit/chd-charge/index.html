@@ -9,7 +9,7 @@
     主体      设备 / 地图 / 设置三页签 DOM 与功能弹窗
     内联脚本  按 [S01]~[S43] 分节（见脚本开头分区索引）
   依赖加载顺序：
-    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=191 (defer) -> 内联脚本
+    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=192 (defer) -> 内联脚本
   维护约定：
     - 全文件 CRLF，改完核 bareLF=0；发布守门见 tools/check_release.py。
     - 升版需同步 #app-ver、所有 ?v= 与 sw.js 的 CACHE；改完本文件单独再换一次 CACHE。
@@ -1311,6 +1311,18 @@
   /* v2.83：文案精简后有些 note 会被清空（凭证副标、各类状态行），
      空 div 仍带着 margin-top:10px，看着像漏了一块。空就整块收掉。 */
   .note:empty{display:none}
+  /* v3.51 弹窗公告：正文保留管理员输入的换行；只用 textContent 写入。 */
+  .notice-body{font-size:14px; line-height:1.75; color:var(--text); white-space:pre-wrap;
+    word-break:break-word; margin:14px 0 4px}
+  .notice-meta{font-size:11.5px; color:var(--hint); line-height:1.6}
+  .notice-tag{display:inline-block; font-size:11px; font-weight:600; padding:2px 7px;
+    border-radius:999px; background:var(--free-soft); color:var(--free-deep); margin-right:6px}
+  .notice-tag.warn{background:var(--free-soft); color:var(--free-deep); border:1px solid var(--free-line)}
+  .notice-times{display:grid; grid-template-columns:1fr 1fr; gap:8px}
+  .notice-times > div{min-width:0}
+  .notice-times input{font-size:12.5px; padding:8px 9px}
+  .dlg-body select{width:100%; font:inherit; font-size:13px; padding:10px 12px;
+    border:1px solid var(--line-strong); border-radius:9px; background:var(--input-bg); color:var(--text)}
   /* v3.20 违规车牌登记：两个弹窗共用这一组样式，类名一律 plate- 前缀。
      浅底淡档的字用 --free-deep，别配 --on-accent（默认皮肤它是纯白）。 */
   .plate-box{border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; background:var(--card)}
@@ -2376,7 +2388,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open>1128669064</a></div>
     </div>
     <p class="foot-note">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
-    <div id="app-ver" class="foot-ver">版本 v3.50</div>
+    <div id="app-ver" class="foot-ver">版本 v3.51</div>
   </footer>
 </div>
 
@@ -3019,7 +3031,43 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
     <div class="note" id="password-note"></div>
   </div></dialog>
 
-<!-- 扫码采设备号（v2.69）：常驻弹窗而不是 scan.html 那种两屏切换——
+<!-- 扫码采设备号
+<!-- 发布弹窗公告（v3.51）：管理员后台 › 工具，解锁后才露出。
+     写口令与「换一串凭证」相同（服务端 ADMIN_TOKEN），不新增口令体系。 -->
+<dialog id="dlg-notice-admin" class="sub-dlg" aria-label="发布弹窗公告">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h2>发布弹窗公告</h2>
+      <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+    </div>
+    <label for="notice-in-title">公告标题</label>
+    <input id="notice-in-title" maxlength="80" placeholder="例如：本周六充电桩维护">
+    <label for="notice-in-body">公告内容</label>
+    <textarea id="notice-in-body" maxlength="1000" placeholder="写清楚时间、地点和影响范围"></textarea>
+    <label for="notice-in-scope">展示范围</label>
+    <select id="notice-in-scope">
+      <option value="all">全部校区</option>
+      <option value="weishui">渭水校区</option>
+      <option value="beiyuan">本部北院</option>
+      <option value="nanyuan">本部南院</option>
+      <option value="yanta">雁塔校区</option>
+      <option value="xiaozhai">小寨校区</option>
+    </select>
+    <label>展示时间（精确到分，北京时间）</label>
+    <div class="notice-times">
+      <div><input type="datetime-local" id="notice-in-start" step="60" aria-label="开始时间"></div>
+      <div><input type="datetime-local" id="notice-in-end" step="60" aria-label="结束时间"></div>
+    </div>
+    <label for="notice-in-token">写口令</label>
+    <input type="password" id="notice-in-token" placeholder="与更新凭证的写口令相同" autocomplete="off">
+    <div class="row">
+      <button class="icon-btn" id="notice-revoke" type="button">撤回当前公告</button>
+      <button class="icon-btn primary" id="notice-publish" type="button">发布公告</button>
+    </div>
+    <div class="note" id="notice-admin-note"></div>
+    <div class="note" id="notice-current"></div>
+  </div>
+</dialog>（v2.69）：常驻弹窗而不是 scan.html 那种两屏切换——
      边扫边看 chips 增长，关弹窗就停摄像头（close 事件兜底，Esc 也走这里）。 -->
 <dialog id="dlg-scan" class="sub-dlg" aria-label="扫码采设备号">
   <div class="dlg-body">
@@ -3838,6 +3886,12 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
         <span class="set-txt">违规排行榜</span>
         <span class="set-caret" aria-hidden="true"></span>
       </button>
+      <!-- 弹窗公告（v3.51）：管理员后台 › 工具，解锁后才由 plateSyncAdminRow() 放出来 -->
+      <button class="set-row" type="button" id="set-notice-btn" hidden>
+        <span class="set-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.8 3.6h10.4v7.2H9.6L7 13.4v-2.6H2.8z"/><path d="M5.2 6.2h5.6M5.2 8.2h3.4"/></svg></span>
+        <span class="set-txt">发布弹窗公告</span>
+        <span class="set-caret" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="cloud-block">
@@ -3880,6 +3934,24 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
     <div class="chg-list" id="chglog-list"></div>
   </div>
 </dialog>
+<!-- 弹窗公告（v3.51）：管理员后台发布，服务端按展示时段与校区下发。
+     正文只用 textContent 写入，绝不 innerHTML —— 内容经 KV 全网分发，按不可信输入处理。
+     两个按钮的区别：「关闭」只关本次；「不再显示当前公告」按公告 id 记住，
+     下一条公告 id 不同，照样会弹。 -->
+<dialog id="notice-dialog" aria-label="公告">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h2><span class="notice-tag" id="notice-tag" hidden>公告</span><span id="notice-title"></span></h2>
+      <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+    </div>
+    <div class="notice-meta" id="notice-meta"></div>
+    <div class="notice-body" id="notice-body"></div>
+    <div class="row">
+      <button class="icon-btn" id="notice-close" type="button">关闭</button>
+      <button class="icon-btn primary" id="notice-mute" type="button">不再显示当前公告</button>
+    </div>
+  </div>
+</dialog>
 
 <!-- 云服务 SDK（IIFE 形式，自托管，避免国内 CDN 波动导致同步功能失效）
      🔴 2026-10-29 加 `defer`：这个 21KB 的脚本原来**没有 defer**，会阻塞 HTML 解析。
@@ -3912,7 +3984,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
      跨境往返就要 1 秒左右 —— 不带 defer 会**阻塞 HTML 解析**，首屏白屏多等一秒。
      安全前提（已核对）：页面只在函数里读 `window.CHD_MAP`（mapAreaOf / buildScope /
      ensureAMap），没有任何顶层同步读；defer 在 DOMContentLoaded 之前执行完，赶得上 boot()。 -->
-<script src="map-data.js?v=191" defer fetchpriority="low"></script>
+<script src="map-data.js?v=192" defer fetchpriority="low"></script>
 <script>
 'use strict';
 /**
@@ -8181,7 +8253,7 @@ function ensureTMap() {
       });
     };
     if (window.CHD_TMAP && window.CHD_MAP) { boot(); return; }
-    loadScriptOnce('map-data.js?v=191')
+    loadScriptOnce('map-data.js?v=192')
       .then(() => loadScriptOnce('map-tmap.js?v=172'))
       .then(boot)
       .catch(() => done(false));
@@ -8250,7 +8322,7 @@ let mapAssetsPromise = null;
 function preloadMapAssets(priority) {
   if (mapAssetsPromise) return mapAssetsPromise;
   mapAssetsPromise = loadLocalKeyOnce().then(() => {
-    const jobs = [loadScriptOnce('map-amap.js?v=181', priority)];
+    const jobs = [loadScriptOnce('map-amap.js?v=182', priority)];
     if (!window.AMap && window.CHD_AMAP_KEY && window.CHD_AMAP_SCODE) {
       window._AMapSecurityConfig = { securityJsCode: window.CHD_AMAP_SCODE };
       jobs.push(loadScriptOnce('https://webapi.amap.com/maps?v=2.0&key='
@@ -8316,11 +8388,11 @@ function ensureAMap() {
       });
     };
     if (window.CHD_AMAP && window.CHD_MAP) { boot(); return; }
-    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=191">` 加载好
+    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=192">` 加载好
        （见那里的长注释：冷启动没有它 → `mapAreaOf()` 的两个兜底同值 → 弧线判据恒真 ✗）。
        所以这里先看 `window.CHD_MAP` 在不在，在就跳过，避免重复拉一次；
        若那个静态标签**没加载成功**（例如断网中途失败），仍会走 `loadScriptOnce` 重试 ✓ */
-    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=191'))
+    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=192'))
       .then(preloadMapAssets)
       .then(boot)
       .catch(() => done(false));
@@ -12368,6 +12440,12 @@ const CHANGELOG = [
      南院 3 号楼「重新排位」与「并成 3号楼东南」是同一处的前后两步，压成一条写最终状态
      （东门 8 台的排位是另一处，单独留一条）。下面 v3.30 那组仍封口在 v3.39。
      v3.43 扫码修复、v3.44 鸿远1区、v3.45 公路学院南都落在这一组（同一 3.4x 级，不新起组）。 */
+  /* v3.51：弹窗公告功能上线（访客侧感知：重要通知会主动弹出来提醒）。 */
+  { from: 'v3.51', d: '2026-12-29', items: [
+    '有重要通知时会主动弹窗提醒，按校区或全校发送、只在设定时间内出现；'
+      + '可以点「关闭」先放一放，也可以点「不再显示当前公告」，'
+      + '这只影响这一条，之后发的新通知照样会提醒',
+  ] },
   { from: 'v3.40', d: '2026-11-22 ~ 12-06', items: [
     /* v3.48：关于页文案更新（致谢补小寨、加本项目开源地址）。 */
     '「关于」页更新：致谢名单补上小寨校区参与采集的同学，并新增一行「开源地址」——'
@@ -12949,6 +13027,136 @@ function openChangelog() {
 }
 
 $('changelog-open').addEventListener('click', openChangelog);
+/* ── 弹窗公告（v3.51）────────────────────────────────────────────
+ * 服务端 GET /api/notice 只回当前展示时段内的一条；客户端负责三件事：
+ *   ① 校区匹配：scope='all' 或当前 getCampus()
+ *   ② 按公告 id 记「不再显示当前公告」—— 只压这一条，下一条新 id 照弹
+ *   ③ 正文一律 textContent，绝不 innerHTML
+ * 🔴 点「关闭」不写记忆：下次打开仍会再弹，直到点了「不再显示当前公告」
+ *    或公告过了展示时段。管理员发新公告不必靠升版本号去强制弹窗。
+ */
+const KEY_NOTICE_MUTE = 'cpk.notice.mute';
+const NOTICE_API = '/api/notice';
+let noticeLive = null;
+
+function noticeMuted(id) {
+  try { return String(store.get(KEY_NOTICE_MUTE, '')) === String(id); } catch (e) { return false; }
+}
+function noticeMute(id) {
+  try { store.set(KEY_NOTICE_MUTE, String(id)); } catch (e) { /* 存不下就下次再弹，不影响主功能 */ }
+}
+function noticeFmt(ts) {
+  const d = new Date(Number(ts) || 0);
+  if (!Number.isFinite(d.getTime()) || !d.getTime()) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+function noticeScopeText(scope) {
+  return scope === 'all' ? '全部校区' : (campusName(scope, true) || scope);
+}
+function noticeMaybeShow(n) {
+  if (!n || !n.id || !n.title || !n.body) return;
+  const now = Date.now();
+  if (Number(n.startAt) > now || now > Number(n.endAt)) return;
+  if (n.scope !== 'all' && n.scope !== getCampus()) return;
+  if (noticeMuted(n.id)) return;
+  /* 别的弹窗开着时不抢焦点，等下次打开再弹 */
+  if (document.querySelector('dialog[open]')) return;
+  const dlg = $('notice-dialog');
+  if (!dlg || typeof dlg.showModal !== 'function') return;
+  noticeLive = n;
+  $('notice-title').textContent = String(n.title);
+  $('notice-body').textContent = String(n.body);
+  const tag = $('notice-tag');
+  tag.textContent = n.level === 'warn' ? '重要公告' : '公告';
+  tag.className = 'notice-tag' + (n.level === 'warn' ? ' warn' : '');
+  tag.hidden = false;
+  $('notice-meta').textContent = `${noticeScopeText(n.scope)} · ${noticeFmt(n.startAt)} 至 ${noticeFmt(n.endAt)}`;
+  dlg.showModal();
+}
+async function noticePull() {
+  try {
+    const r = await fetch(NOTICE_API + '?t=' + Date.now(), { cache: 'no-store' });
+    if (!r.ok) return;
+    const d = await r.json();
+    if (d && d.ok && d.notice) setTimeout(() => noticeMaybeShow(d.notice), 1200);
+  } catch (e) { /* 断网 / 接口未就绪，不打扰首页 */ }
+}
+$('notice-close').addEventListener('click', () => $('notice-dialog').close());
+$('notice-mute').addEventListener('click', () => {
+  if (noticeLive && noticeLive.id) noticeMute(noticeLive.id);
+  $('notice-dialog').close();
+});
+
+/* 管理员发布端：写口令只在内存里用一次，绝不落盘 */
+function noticeDefaultTimes() {
+  const p = (n) => String(n).padStart(2, '0');
+  const fmt = (d) => `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+  const s = new Date();
+  s.setSeconds(0, 0);
+  return { start: fmt(s), end: fmt(new Date(s.getTime() + 7 * 24 * 3600000)) };
+}
+function noticeAdminNote(msg, bad) {
+  const el = $('notice-admin-note');
+  el.className = 'note' + (bad ? ' bad' : '');
+  el.textContent = msg || '';
+}
+async function noticeAdminOpen() {
+  const t = noticeDefaultTimes();
+  if (!$('notice-in-start').value) $('notice-in-start').value = t.start;
+  if (!$('notice-in-end').value) $('notice-in-end').value = t.end;
+  noticeAdminNote('');
+  try {
+    const r = await fetch(NOTICE_API, { cache: 'no-store' });
+    const d = await r.json();
+    const cur = d && d.notice;
+    $('notice-current').textContent = cur
+      ? `当前展示中：${cur.title}（${noticeScopeText(cur.scope)}，${noticeFmt(cur.startAt)} 至 ${noticeFmt(cur.endAt)}）`
+      : '当前没有正在展示的公告（也可能尚未到开始时间）。';
+  } catch (e) { $('notice-current').textContent = ''; }
+}
+async function noticeAdminSend(isRevoke) {
+  const token = $('notice-in-token').value.trim();
+  if (!token) { noticeAdminNote('请填写写口令（与更新凭证的写口令相同）。', true); return; }
+  const opts = {
+    method: isRevoke ? 'DELETE' : 'POST',
+    cache: 'no-store',
+    headers: { 'x-admin-token': token },
+  };
+  if (!isRevoke) {
+    const title = $('notice-in-title').value.trim();
+    const body = $('notice-in-body').value.trim();
+    const scope = $('notice-in-scope').value;
+    const startAt = new Date($('notice-in-start').value).getTime();
+    const endAt = new Date($('notice-in-end').value).getTime();
+    if (!title || !body) { noticeAdminNote('标题和内容都要填。', true); return; }
+    if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) {
+      noticeAdminNote('展示时间要对，结束时间必须晚于开始时间。', true); return;
+    }
+    opts.headers['content-type'] = 'application/json';
+    opts.body = JSON.stringify({ title, body, scope, startAt, endAt });
+  }
+  try {
+    const r = await fetch(NOTICE_API, opts);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok || !d.ok) {
+      const map = {
+        bad_token: '写口令不对。', bad_scope: '展示范围不对。',
+        bad_time: '展示时间不合法（结束须晚于开始，最长一年）。',
+        empty_notice: '标题和内容都不能为空。',
+        too_many_attempts: '尝试太频繁，稍后再试。',
+      };
+      noticeAdminNote(map[d.error] || `发布失败：${d.error || r.status}`, true);
+      return;
+    }
+    $('notice-in-token').value = '';
+    noticeAdminNote(isRevoke ? '已撤回当前公告。' : '已发布，30 秒内全网生效。');
+    noticeAdminOpen();
+    showToast(isRevoke ? '已撤回公告' : '公告已发布');
+  } catch (e) { noticeAdminNote('连不上服务器，稍后再试。', true); }
+}
+$('notice-publish').addEventListener('click', () => noticeAdminSend(false));
+$('notice-revoke').addEventListener('click', () => noticeAdminSend(true));
 
 /* ── 设置弹窗（2026-10-30 v2.50 重排）────────────────────────────
    主面板只剩分组列表，点行开**独立子弹窗**（主面板留在下面，关掉就回到列表）
@@ -12988,6 +13196,8 @@ const SET_ENTRIES = [
   /* 排行榜按钮现在长在 #settings-dialog（设备与设置 › 工具）里，
      仍按 id 绑定，SET_ENTRIES 这行不用动。 */
   { btn: 'set-plate-rank-btn', dlg: 'dlg-plate-rank', onOpen: () => { window.plateOpenRank(); } },
+  /* v3.51：管理员后台 › 工具 › 发布弹窗公告（解锁后才显示入口） */
+  { btn: 'set-notice-btn', dlg: 'dlg-notice-admin', onOpen: () => { noticeAdminOpen(); } },
 ];
 
 /* ── 充满要多久（v2.91）────────────────────────────────────────
@@ -15869,8 +16079,12 @@ SET_ENTRIES.forEach((e) => {
   }
 
   window.plateSyncAdminRow = function () {
+    const unlocked = sessionStorage.getItem('cpk.unlocked') === '1';
     const b = $('set-plate-rank-btn');
-    if (b) b.hidden = sessionStorage.getItem('cpk.unlocked') !== '1';
+    if (b) b.hidden = !unlocked;
+    /* v3.51：公告发布同属管理员工具，走同一把锁，别让访客看见入口 */
+    const n = $('set-notice-btn');
+    if (n) n.hidden = !unlocked;
   };
 
   function paintCfg() {
@@ -17793,6 +18007,8 @@ async function boot() {
   if (!snapOk && merged && merged.applied && !(sync && sync.ok)) {
     refresh({ force: true });
   }
+  /* v3.51：公告与查桩无关，不 await、不挡首屏；拉取后按校区/时段/已忽略 id 决定弹不弹 */
+  noticePull();
 }
 
 boot();

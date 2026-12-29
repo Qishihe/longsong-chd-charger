@@ -494,6 +494,27 @@ def main():
             f"_worker.js 文件头有路由总览且顶层函数 JSDoc 覆盖 ≥80%（实际 {documented}/{len(wfns)}）",
             "补 /** @param / @returns */，别让接手的人靠猜")
 
+    # ---------- 6c. 弹窗公告链路（v3.51） ----------
+    ix_code = code_only(ix)
+    c.check("path === '/api/notice'" in worker and "noticeRead(env)" in worker
+            and "noticePublish(request, env)" in worker and "noticeDelete(request, env)" in worker,
+            "Worker 注册 /api/notice 的读 / 发布 / 撤回")
+    c.check("KEY_NOTICE" in worker and "noticeAdminOk" in worker
+            and "NOTICE_SCOPES" in worker and "bad_time" in worker,
+            "公告写入复用 CHD_CRED 与写口令鉴权，并校验校区白名单与展示时段")
+    c.check('id="notice-dialog"' in ix and 'id="notice-close"' in ix
+            and 'id="notice-mute"' in ix and "KEY_NOTICE_MUTE" in ix_code,
+            "访客公告弹窗有「关闭」与「不再显示当前公告」，按公告 id 去重")
+    c.check("noticePull();" in ix_code and "noticeMaybeShow" in ix_code
+            and "$('notice-body').textContent" in ix_code,
+            "boot 尾部拉取公告、按校区/时段过滤且正文只用 textContent")
+    c.check('id="dlg-notice-admin"' in ix and 'id="notice-in-scope"' in ix
+            and 'id="notice-in-start"' in ix and 'id="notice-in-end"' in ix
+            and "btn: 'set-notice-btn'" in ix_code and "noticeAdminSend" in ix_code,
+            "管理员发布弹窗含标题/正文/校区/起止分钟/写口令，并挂进工具区")
+    c.check("/api/notice" in read("API.md", KIT / "docs"),
+            "docs/API.md 已记录 /api/notice 契约")
+
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。
     # 2026-10-20 起改用自建服务器发 gzip（首屏 287KB -> 88KB）。

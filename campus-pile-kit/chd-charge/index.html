@@ -18248,10 +18248,14 @@ if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (swapped) return;
           swapped = true;
-          /* 新壳已接管，此时 version.json 必定直通回源；老用户第一次发版
-             靠这一下补上自动换新（此前旧壳可能把 version.json 缓存住了）。 */
-          verAutoBump(true);
-          swTipShow();          // 仅换壳、v 未变时仍有提示兜底
+          /* 新壳已接管：页面空闲就自己 reload，只换壳不升版也立刻生效；
+             正在填表或开着弹窗就不打断，退给版本探测 + 提示浮条。 */
+          if (!document.querySelector('dialog[open], input:focus, textarea:focus')) {
+            location.reload();
+          } else {
+            verAutoBump(true);
+            swTipShow();
+          }
         });
       }
       /* 挂了一整天的页面（这站真的有用户这么用）不会自己去查新版本。

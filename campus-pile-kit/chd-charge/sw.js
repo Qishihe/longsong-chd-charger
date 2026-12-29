@@ -449,9 +449,9 @@
 /* v289 → v290（2026-11-29 v3.46 勘误）：9号楼 J-10/11/12 三台原先写成同一坐标，
    地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
    页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
-/* v307 → v308（2026-12-29 v3.52 续）：版本指纹 /version.json 改 no-store 直通，
-   导航分支开 ?__up=1 直连旁路 —— 页面探测到新版本后自动重载，不再靠用户点刷新。 */
-const CACHE = 'campus-pile-v308';
+/* v308 → v309（2026-12-29 v3.52 续）：controllerchange 补空闲自动 reload，
+   只换壳不升版也免点刷新；改了 index.html，按发布红线单独再换一次壳。 */
+const CACHE = 'campus-pile-v309';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，

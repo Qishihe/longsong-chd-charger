@@ -12466,8 +12466,9 @@ const CHANGELOG = [
   /* v3.50–v3.59 同组（v3.51 公告上线、v3.52 公告提速与历史撤回，压成一条写最终状态）。 */
   { from: 'v3.50', d: '2026-12-08 ~ 12-29', items: [
     '有重要通知时会主动弹窗提醒（打开页面就弹，不用再等），按校区或全校发送、'
-      + '只在设定时间内出现；点「关闭」先放一放，点「不再显示当前公告」只对这一条生效、'
-      + '之后的新通知照样会提醒。管理员可在后台回看最近 30 条并单独撤回，页面加载也顺手提速',
+      + '只在设定时间内出现，同时发多条会依次弹出；点「关闭」先放一放，'
+      + '点「不再显示当前公告」只对这一条生效、之后的新通知照样会提醒。'
+      + '管理员可在后台回看最近 30 条并单独撤回，页面加载也顺手提速',
   ] },
   { from: 'v3.40', d: '2026-11-22 ~ 12-06', items: [
     /* v3.48：关于页文案更新（致谢补小寨、加本项目开源地址）。 */
@@ -13063,12 +13064,35 @@ const KEY_NOTICE_MUTE = 'cpk.notice.mute';
 const NOTICE_API = '/api/notice';
 let noticeLive = null;
 let noticeShownId = null;
+/* v3.52：服务端可同时下发多条有效公告；客户端排成队列依次弹，
+   不叠弹窗，点「关闭」/「不再显示当前公告」/Esc 后自动接下一条。 */
+let noticeQueue = [];
+let noticeQueuePos = 0;
 
+/* 🔴 多条公告并存后，静默记录必须是「id 集合」而不是单个 id：
+   否则点第二条「不再显示」会覆盖第一条的记录，重开时第一条又弹回来。
+   兼容 v3.51 存的单 id 字符串，最大留 100 条防 localStorage 膨胀。 */
+function noticeMutedList() {
+  try {
+    const raw = String(store.get(KEY_NOTICE_MUTE, '') || '');
+    if (!raw) return [];
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) return p.map(String);
+      return p ? [String(p)] : [];
+    } catch (e) { return [raw]; }
+  } catch (e) { return []; }
+}
 function noticeMuted(id) {
-  try { return String(store.get(KEY_NOTICE_MUTE, '')) === String(id); } catch (e) { return false; }
+  return noticeMutedList().includes(String(id));
 }
 function noticeMute(id) {
-  try { store.set(KEY_NOTICE_MUTE, String(id)); } catch (e) { /* 存不下就下次再弹，不影响主功能 */ }
+  try {
+    const arr = noticeMutedList();
+    const key = String(id);
+    if (!arr.includes(key)) arr.push(key);
+    store.set(KEY_NOTICE_MUTE, JSON.stringify(arr.slice(-100)));
+  } catch (e) { /* 存不下就下次再弹，不影响主功能 */ }
 }
 function noticeFmt(ts) {
   const d = new Date(Number(ts) || 0);
@@ -13104,23 +13128,42 @@ function noticeMaybeShow(n) {
   tag.textContent = n.level === 'warn' ? '重要公告' : '公告';
   tag.className = 'notice-tag' + (n.level === 'warn' ? ' warn' : '');
   tag.hidden = false;
-  $('notice-meta').textContent = `${noticeScopeText(n.scope)} · ${noticeFmt(n.startAt)} 至 ${noticeFmt(n.endAt)}`;
+  const prefix = noticeQueue.length > 1 ? `第 ${noticeQueuePos}/${noticeQueue.length} 条 · ` : '';
+  $('notice-meta').textContent = prefix + `${noticeScopeText(n.scope)} · ${noticeFmt(n.startAt)} 至 ${noticeFmt(n.endAt)}`;
   dlg.showModal();
   /* 🔴 showModal() 会自动把焦点塞给第一个可聚焦元素（右上角关闭钮），
      命中全局 :focus-visible 的黑色 CanvasText 圈。这里把焦点交给弹窗容器；
      Esc 关闭、读屏播报与键盘 Tab 均不受影响。 */
   dlg.focus({ preventScroll: true });
 }
+/* 队列里挑下一条「当前校区、当前时段、未被本机静默」的公告弹出 */
+function noticeShowNext() {
+  while (noticeQueuePos < noticeQueue.length) {
+    const n = noticeQueue[noticeQueuePos++];
+    const now = Date.now();
+    if (Number(n.startAt) > now || now > Number(n.endAt)) continue;
+    if (n.scope !== 'all' && n.scope !== getCampus()) continue;
+    if (noticeMuted(n.id) || noticeShownId === String(n.id)) continue;
+    noticeMaybeShow(n);
+    return;
+  }
+}
 async function noticePull() {
   try {
     /* 🔴 每次打开都跑，不写「本次会话已弹过」标记：
        点「关闭」只关本次，下次打开仍会再弹；只有点「不再显示当前公告」
-       才按 id 写进 localStorage，对当前设备永久静默这一条，新公告照弹。 */
+       才按 id 写进 localStorage，对当前设备永久静默这一条，其余公告照弹。 */
     const d = window.__noticePrefetch
       ? await window.__noticePrefetch
       : await fetch(NOTICE_API).then((r) => r.ok ? r.json() : null);
     window.__noticePrefetch = null;
-    if (d && d.ok && d.notice) noticeMaybeShow(d.notice);
+    const list = Array.isArray(d && d.notices) ? d.notices
+      : (d && d.notice ? [d.notice] : []);
+    /* 按 id 去重，防边缘缓存与历史回落同时带出同一条 */
+    noticeQueue = list.filter((n, i, a) => n && n.id
+      && a.findIndex((x) => x && x.id === n.id) === i);
+    noticeQueuePos = 0;
+    noticeShowNext();
   } catch (e) { /* 断网 / 接口未就绪，不打扰首页 */ }
 }
 $('notice-close').addEventListener('click', () => $('notice-dialog').close());
@@ -13128,6 +13171,8 @@ $('notice-mute').addEventListener('click', () => {
   if (noticeLive && noticeLive.id) noticeMute(noticeLive.id);
   $('notice-dialog').close();
 });
+/* 关闭 / 不再显示 / Esc 都走 close，自动接着弹队列里的下一条 */
+$('notice-dialog').addEventListener('close', noticeShowNext);
 
 /* 管理员发布端：写口令只在内存里用一次，绝不落盘 */
 function noticeDefaultTimes() {
@@ -13203,10 +13248,13 @@ async function noticeAdminOpen() {
   try {
     const r = await fetch(NOTICE_API + '?history=1&t=' + Date.now(), { cache: 'no-store' });
     const d = await r.json();
+    const live = Array.isArray(d && d.notices) ? d.notices : (d && d.notice ? [d.notice] : []);
     const cur = d && d.notice;
-    $('notice-current').textContent = cur
-      ? `当前展示中：${cur.title}（${noticeScopeText(cur.scope)}，${noticeFmt(cur.startAt)} 至 ${noticeFmt(cur.endAt)}）`
-      : '当前没有正在展示的公告（也可能尚未到开始时间）。';
+    $('notice-current').textContent = live.length > 1
+      ? `当前展示中 ${live.length} 条：${live.map((x) => x.title).join('、')}`
+      : cur
+        ? `当前展示中：${cur.title}（${noticeScopeText(cur.scope)}，${noticeFmt(cur.startAt)} 至 ${noticeFmt(cur.endAt)}）`
+        : '当前没有正在展示的公告（也可能尚未到开始时间）。';
     noticeRenderHistory(d && d.history);
   } catch (e) { $('notice-current').textContent = ''; }
 }

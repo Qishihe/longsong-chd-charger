@@ -549,6 +549,13 @@ def main():
             and '#notice-dialog .x-btn:focus-visible{outline:2px solid var(--free)' in ix
             and ix_code.find("dlg.focus({ preventScroll: true });") > ix_code.find("dlg.showModal();"),
             "公告自动弹出时焦点交给弹窗容器，关闭钮不亮黑色 :focus-visible 圈")
+    c.check("noticeLiveList(hist, rec, Date.now())" in worker
+            and "NOTICE_LIVE_MAX" in worker and "notices: live" in worker
+            and "noticeShowNext()" in ix_code and "noticeQueue" in ix_code
+            and "$('notice-dialog').addEventListener('close', noticeShowNext)" in ix_code,
+            "多条公告并存（GET notices）且客户端排队依次弹出，关闭后自动接下一条")
+    c.check("noticeMutedList()" in ix_code and "JSON.stringify(arr.slice(-100))" in ix_code,
+            "「不再显示当前公告」按 id 集合记忆，静默新公告不会覆盖旧记录")
     c.check("/api/notice" in read("API.md", KIT / "docs")
             and "notice_history" in read("API.md", KIT / "docs"),
             "docs/API.md 已记录 /api/notice 契约与历史公告")

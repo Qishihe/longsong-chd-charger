@@ -67,6 +67,7 @@ const KEY_RENEW = 'cred_renew';
 const KEY_NOTICE = 'notice';
 const KEY_NOTICE_HISTORY = 'notice_history';
 const NOTICE_HISTORY_MAX = 30;
+const NOTICE_LIVE_MAX = 10;   // 同时展示上限，防一次塞太多条把用户弹到怀疑人生
 const NOTICE_SCOPES = new Set(['all', 'weishui', 'beiyuan', 'nanyuan', 'yanta', 'xiaozhai']);
 const NOTICE_TTL_MAX = 366 * 24 * 60 * 60 * 1000;   // 单次最长展示一年，防手滑把年份填错
 const MAX_BODY = 64 * 1024;   // 密文上限 64 KB，够放巨长的凭证串
@@ -1752,14 +1753,15 @@ async function plateRevoke(request, env) {
   return json({ ok: true, removed, ym: ymForMonth, day: day || '', campus });
 }
 
-/* ---------------- [W15a] 弹窗公告（v3.51 建，v3.52 补历史与按 id 撤回） ----------------
+/* ---------------- [W15a] 弹窗公告（v3.51 建，v3.52 补历史/撤回，v3.52 补多条并存） ----------------
  * 设计要点：
- *   · 存 KV 键 `notice`（当前那一条）与 `notice_history`（最近 30 条），免新增绑定；
- *     普通 GET 只回当前展示时段内的一条，响应仍是几十字节；
- *     管理员 GET `?history=1` 才带历史列表，供回看与撤回已发布公告。
+ *   · 存 KV 键 `notice`（最新那一条，兼容旧键）与 `notice_history`（最近 30 条），
+ *     免新增绑定；`notice_history` 是公告真源，普通 GET 回当前时段内所有有效公告
+ *     `notices`（最多 10 条），同时保留 `notice` 指向最新一条以兼容旧客户端；
+ *     管理员 GET `?history=1` 才带全量历史列表，供回看与撤回已发布公告。
  *   · 发布/撤回复用 ADMIN_TOKEN + 同一套失败计数，和 /api/cred 一条防线。
  *   · 每次发布生成新 id，客户端按 id 记「不再显示当前公告」——
- *     旧的忽略记录只对那条生效，下一条公告照弹（产品硬要求）。
+ *     旧的忽略记录只对那条生效，其余公告照弹（产品硬要求）。
  *   · 展示时段精确到分钟，前端 datetime-local 转毫秒时间戳，服务端只比 epoch，
  *     不猜时区；endAt 留给服务端校验，避免客户端把「一直展示」写成永久垃圾。
  */
@@ -1798,8 +1800,28 @@ async function noticeHistory(env) {
 }
 
 /**
- * 读当前时段内的公告；不在展示时段内回 notice:null。
- * 只有带 `?history=1` 时才附带历史列表（访客日常请求保持极小）。
+ * 从历史里筛出当前展示时段内的所有有效公告（最新在前，最多 NOTICE_LIVE_MAX 条）。
+ * 兼容老数据：KEY_NOTICE 里那条若不在历史中（历史被挤出或旧版遗留），补到队首。
+ * @param {Array} hist - 历史公告数组。
+ * @param {Object|null} cur - KEY_NOTICE 中解析出的单条公告。
+ * @param {number} now - 当前毫秒时间戳。
+ * @returns {Array} 当前有效公告数组。
+ */
+function noticeLiveList(hist, cur, now) {
+  const live = (Array.isArray(hist) ? hist : []).filter((h) => h && h.active !== false
+    && h.id && h.title && h.body && Number(h.startAt) <= now && now <= Number(h.endAt));
+  if (cur && cur.active !== false && cur.id && cur.title && cur.body
+      && Number(cur.startAt) <= now && now <= Number(cur.endAt)
+      && !live.some((h) => h.id === cur.id)) {
+    live.unshift(cur);
+  }
+  live.sort((a, b) => Number(b.ts || b.startAt || 0) - Number(a.ts || a.startAt || 0));
+  return live.slice(0, NOTICE_LIVE_MAX);
+}
+
+/**
+ * 读当前时段内的所有公告；没有则回 notice:null、notices:[]。
+ * 只有带 `?history=1` 时才附带历史列表（访客日常请求保持轻量）。
  * @param {Object} env - Worker 环境绑定。
  * @param {URL} url - 请求 URL，用于识别 history 参数。
  * @returns {Promise<Response>} 公告 JSON 响应（30 秒边缘缓存）。
@@ -1808,14 +1830,13 @@ async function noticeRead(env, url) {
   const wantHistory = url && url.searchParams.get('history') === '1';
   const [raw, hist] = await Promise.all([
     env.CHD_CRED.get(KEY_NOTICE).catch(() => null),
-    wantHistory ? noticeHistory(env) : Promise.resolve(null),
+    noticeHistory(env),
   ]);
   let rec = null;
   try { if (raw) rec = JSON.parse(raw); } catch (e) { rec = null; }
-  const now = Date.now();
-  const live = rec && rec.active !== false && rec.id && rec.title && rec.body
-    && Number(rec.startAt) <= now && now <= Number(rec.endAt) ? rec : null;
-  const out = { ok: true, notice: live };
+  const live = noticeLiveList(hist, rec, Date.now());
+  /* 🔴 notice 保留「最新一条」口径兼容旧客户端；notices 才是完整当前公告列表。 */
+  const out = { ok: true, notice: live[0] || null, notices: live };
   if (wantHistory) out.history = hist;
   const res = json(out);
   /* 🔴 caches.default.put 的副本响应头不能带 no-store / private / Set-Cookie
@@ -1886,8 +1907,11 @@ async function noticeDelete(request, env, url) {
   ]);
   let cur = null;
   try { if (raw) cur = JSON.parse(raw); } catch (e) { cur = null; }
-  const targetId = wantId || (cur && cur.id) || '';
   const now = Date.now();
+  /* 不带 id 时撤「当前展示中的最新一条」，而不是 KEY_NOTICE 里刚发的未来/过期公告，
+     否则发一条尚未生效的公告后点「撤回当前」，真正展示中的那条反而撤不掉。 */
+  const live = noticeLiveList(hist, cur, now);
+  const targetId = wantId || (live[0] && live[0].id) || (cur && cur.id) || '';
   let changed = false;
   const next = hist.map((h) => {
     if (h && targetId && h.id === targetId && h.active !== false) {
@@ -1901,7 +1925,13 @@ async function noticeDelete(request, env, url) {
     next.unshift(Object.assign({}, cur, { active: false, revokedAt: now }));
   }
   const ops = [];
-  if (cur && cur.id === targetId) ops.push(env.CHD_CRED.delete(KEY_NOTICE));
+  if (cur && cur.id === targetId) {
+    /* 撤回「最新那条」后，KEY_NOTICE 回落到下一条当前展示中的公告，
+       否则第二条公告会被埋在历史里、旧客户端和「撤回当前」都找不到它。 */
+    const rest = noticeLiveList(next, null, now);
+    if (rest.length) ops.push(env.CHD_CRED.put(KEY_NOTICE, JSON.stringify(rest[0])));
+    else ops.push(env.CHD_CRED.delete(KEY_NOTICE));
+  }
   if (changed || next.length !== hist.length) {
     ops.push(env.CHD_CRED.put(KEY_NOTICE_HISTORY, JSON.stringify(next.slice(0, NOTICE_HISTORY_MAX))));
   }

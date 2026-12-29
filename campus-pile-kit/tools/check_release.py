@@ -340,8 +340,11 @@ def main():
             "_worker.js 注册了车牌登记 / 查询 / 月榜 / 撤销四个路由")
     # 别用 error: 'not_found' 定位：revoke 分支里也有同样的 404，
     # 它出现在路由注册之前，会把位置比较判成「在兜底后面」。认兜底那行本身。
-    c.check(worker.find("'/api/plate/report'") >= 0
-            and worker.find("'/api/plate/report'") < worker.find("if (path !== '/api/cred')"),
+    # 只比较去注释后的代码：JSDoc / 路由表注释里提到端点名或兜底写法时，
+    # 不能把「位置先后」这条断言骗红（2026-12-29 补规范注释时实测踩到）。
+    worker_code = code_only(worker)
+    c.check(worker_code.find("'/api/plate/report'") >= 0
+            and worker_code.find("'/api/plate/report'") < worker_code.find("if (path !== '/api/cred')"),
             "车牌路由注册在 404 兜底之前",
             "放到兜底后面一律 not_found")
     c.check("sameSiteRequest(request, url)" in worker and "safeEqual(given, secret)" in worker,
@@ -446,6 +449,50 @@ def main():
         c.check(not (SITE / name).exists(),
                 f"站点目录内没有 {name}",
                 "" if not (SITE / name).exists() else f"应留档在 campus-pile-kit/archive/ —— {why}")
+
+    # ---------- 6b. 源码规范（2026-12-29 规范化后固化） ----------
+    # ① 设计器/编辑器自动注入的随机属性，既无功能又不利于审查与 diff。
+    c.check("data-page-node-id" not in ix,
+            "index.html 没有编辑器残留的 data-page-node-id 属性",
+            "这类随机串会让每次 diff 都变成噪声")
+    # ② 换行符单文件内不许混用：index.html 因发布红线固定 CRLF，_worker.js 固定 LF；
+    #    sw.js / guide.html 仓库里历来是纯 LF（实测），只要求不混用，不强行改历史编码。
+    for fname, fixed in (("index.html", "CRLF"), ("sw.js", None),
+                         ("guide.html", None), ("_worker.js", "LF")):
+        raw_bytes = (SITE / fname).read_bytes() if fname != "_worker.js" else (CF / fname).read_bytes()
+        content = raw_bytes.decode("utf-8", errors="replace")
+        crlf = content.count("\r\n")
+        bare = content.count("\n") - crlf
+        if fixed == "CRLF":
+            bad, label = bare, "CRLF"
+        elif fixed == "LF":
+            bad, label = crlf, "LF"
+        else:
+            bad, label = min(crlf, bare), "单一换行符"
+        c.check(bad == 0, f"{fname} 换行符统一为 {label}",
+                "" if bad == 0 else f"发现 {bad} 处混用换行")
+    # ③ HTML 注释里不能出现 <script / <style / </script / </style 字样：
+    #    make_cloudflare.py 的 _minify_html 用正则按标签配对去注释，
+    #    注释里的标签字面量会让配对错位、把整段正文当脚本压掉（2026-12-29 实测踩到）。
+    html_cmt = " ".join(re.findall(r"<!--([\s\S]*?)-->", ix))
+    bad_tags = [t for t in ("<script", "</script", "<style", "</style") if t in html_cmt.lower()]
+    c.check(not bad_tags, "HTML 注释里不含会误导打包器的标签字面量",
+            ("出现：" + " / ".join(bad_tags)) if bad_tags else "")
+    # ④ Worker 顶层函数须有 JSDoc，且文件头带路由总览（行业可维护性底线）。
+    wfns = re.findall(r"^(?:async\s+)?function\s+(\w+)\(", worker, re.M)
+    documented = 0
+    for name in wfns:
+        m = re.search(r"^(?:async\s+)?function\s+" + re.escape(name) + r"\(", worker, re.M)
+        if m:
+            before = worker[:m.start()].rstrip()
+            end = before.rfind("*/")
+            start = before.rfind("/*", 0, end)
+            if start >= 0 and before.startswith("/**", start):
+                documented += 1
+    cov = documented / len(wfns) if wfns else 1.0
+    c.check("路由总览" in worker and cov >= 0.8,
+            f"_worker.js 文件头有路由总览且顶层函数 JSDoc 覆盖 ≥80%（实际 {documented}/{len(wfns)}）",
+            "补 /** @param / @returns */，别让接手的人靠猜")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

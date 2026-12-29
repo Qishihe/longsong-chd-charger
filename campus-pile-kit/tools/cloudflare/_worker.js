@@ -25,6 +25,31 @@
  *    两份的键分开存是有意的 —— 万一同一个值里塞字段，哪天改返回体就会顺手带出去。
  */
 
+/**
+ * 路由总览（_routes.json 仅把 /api/* 与已退役路径交给本 Worker）：
+ *
+ *   GET  /api/ping                 绑定自检（只回变量名，不回值）
+ *   POST /api/pile                 单批查桩（住芒 / 驴充充，带边缘缓存与频次闸门）
+ *   POST /api/shop                 站点汇总信息
+ *   GET  /api/stats, /api/snap     反代 chd-snap 快照 Worker
+ *   GET  /api/plate                车牌配置；带 ?q= 时查违规记录
+ *   POST /api/plate/report         登记违规车牌
+ *   GET  /api/admin/plate/rank     管理员排行榜（日 / 月）
+ *   POST /api/admin/plate/revoke   管理员撤销
+ *   POST /api/cred/renew           自动续期结果上报
+ *   GET|POST /api/cred             凭证元数据读 / 密文与明文凭证写
+ *
+ * 代码组织（按出现顺序编号 [W01]~[W15]，见各分节标题）：
+ *   常量与回源配置 → 查询代理与限流 → 来源校验 → 凭证与鉴权 →
+ *   快照反代 → 退役路径 → 车牌 D1 与加密 → 路由入口 fetch()
+ *
+ * 维护约定：
+ *   - 所有公开函数使用 JSDoc（@param / @returns）；注释中保留 🔴 事故档案，勿删。
+ *   - 新路由必须注册在文件末尾的 404 兜底之前（见 [W15] 路由入口）。
+ *   - 明文凭证键 `cred_tok` 只由 serverToken() 内部读取，任何响应都不得下发。
+ *   - 本文件为纯 LF；构建脚本 make_cloudflare.py 原样拷贝，不做压缩。
+ */
+
 const KEY = 'cred';           // KV 里的键名（元数据 + 密文，可公开读）
 const KEY_TOK = 'cred_tok';   // 明文凭证，**只在 Worker 内部读**，绝不出现在任何响应里
 /* 自动续期的**运行结果**（2026-11-06 v3.05）。单独一个键，不塞进 `cred`：
@@ -37,7 +62,7 @@ const MAX_BODY = 64 * 1024;   // 密文上限 64 KB，够放巨长的凭证串
 const MAX_FAILS = 10;         // 每窗口最多失败次数
 const FAIL_WINDOW_MS = 10 * 60 * 1000;
 
-/* ---------------- 平台查询代理（/api/pile） ----------------
+/* ---------------- [W01] 平台查询代理（/api/pile） ----------------
  *
  * 为什么必须走这里：平台对**出口 IP** 有风控。
  * 浏览器直连 = 每个用户用自己的 IP 一口气打 109 个请求，很容易被拖黑 ——
@@ -74,14 +99,24 @@ const FAIL_WINDOW_MS = 10 * 60 * 1000;
  * 别让调用方拿到一份「缺一半且看起来正常」的结果 —— 静默残缺比报错难查得多。
  */
 const PILE_API = 'https://union.zhumanggroup.com';
-/* 可选回源代理（2026-12-25）：住芒 WAF 拦了 Cloudflare 出站 IP（同 token 本机
+/** 可选回源代理（2026-12-25）：住芒 WAF 拦了 Cloudflare 出站 IP（同 token 本机
  * 200、CF 405），而 CF 免费版不能指定出口。设了 UPSTREAM_PROXY（腾讯云 SCF 等
  * 非 CF 出口的 HTTPS 地址）就把住芒查询交给它代发，住芒看到的出口 IP 是代理
- * 所在机器；留空 = 行为完全不变，仍直连 PILE_API。两个密钥一清即一键切回。 */
+ * 所在机器；留空 = 行为完全不变，仍直连 PILE_API。两个密钥一清即一键切回。 
+ 
+ *
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {string} 去尾斜杠后的回源基地址。
+ */
 function upstreamTarget(env) {
   const p = (env && env.UPSTREAM_PROXY || '').trim().replace(/\/+$/, '');
   return p || PILE_API;
 }
+/**
+ * 构造回源代理的鉴权请求头；未配置密钥时返回空对象。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Object<string, string>} 附加请求头。
+ */
 function proxyHeaders(env) {
   const k = (env && env.UPSTREAM_PROXY_KEY || '').trim();
   return k ? { 'x-proxy-key': k } : {};
@@ -94,7 +129,7 @@ const PILE_MAX_IDS = 14;         // = 3N+2 ≤ 50 解出来的安全上界（见
  * 2026-11-21 从 30 提到 60：平台压力由 PILE_FRESH_BUDGET 兜，这里只是放宽突发。 */
 const PILE_RATE = 60;
 
-/* ---------------- 「用户点了刷新」时怎么兼顾实时性与风控 ----------------
+/* ---------------- [W02] 「用户点了刷新」时怎么兼顾实时性与风控 ----------------
  *
  * 🔴 2026-10-25 线上问题：用户点「刷新」后卡片仍写「更新于 3 分钟前」，
  *    再点一次也不变，偶尔才变成「几秒前」。
@@ -152,7 +187,7 @@ const PILE_FRESH_BUDGET_INTERNAL = 320;
  *     40 并发       → 只有 3 台成功，37 台超时
  * 所以下面**不能**用 Promise.all 一把梭：那等于把「出口 IP 被限流」原封不动
  * 搬到 Cloudflare 出口上重演一遍 —— 页面会看到「连续 3 台没响应」然后整轮放弃。 */
-/* ---------------- 第二个数据源：驴充充（渭水校区住宅区 8 台） ----------------
+/* ---------------- [W03] 第二个数据源：驴充充（渭水校区住宅区 8 台） ----------------
  *
  * 2026-10-31 v2.63 新增。住宅区那 8 台桩**不在住芒平台上**，是「驴充充」自己的机器，
  * 接口完全两套：
@@ -183,9 +218,14 @@ const PILE_HEADERS = {
 };
 
 const pileHits = new Map();
-/* 计一次「回源批次」。调用方**只应在 missIds.length > 0 时**调它 —— 纯命中缓存的
+/** 计一次「回源批次」。调用方**只应在 missIds.length > 0 时**调它 —— 纯命中缓存的
  * 批次不给平台添任何负担，吃配额只会把额度耗在假需求上（见 `/api/pile` 调用处）。
- * 计数在 isolate 内存里，跨 isolate 不共享、回收即清零，本来就只是礼貌限速。 */
+ * 计数在 isolate 内存里，跨 isolate 不共享、回收即清零，本来就只是礼貌限速。 
+ 
+ *
+ * @param {string} ip - 客户端 IP。
+ * @returns {boolean} 是否超过 PILE_RATE。
+ */
 function pileTooMany(ip) {
   const now = Date.now();
   const rec = pileHits.get(ip) || { n: 0, t: now };
@@ -211,13 +251,18 @@ async function mapLimit(items, limit, fn) {
 }
 
 /** 单台真打平台。只返回结构化结果，不抛异常。 */
-/* ---------------- 服务端凭证读取 ----------------
+/** ---------------- [W04] 服务端凭证读取 ----------------
  *
  * 只给 `/api/pile` 和 `/api/shop` 用。**不存在任何把它吐出去的路由** —— 这是本轮改版的
  * 全部意义所在，以后加路由时不要读 KEY_TOK。
  *
  * 过期就当作没有：宁可让页面拿到 `no_token` 去提示站长换证，也别拿一串死 token 打平台 ——
  * 那会把「凭证过期」伪装成「平台抽风」，排查起来要多绕好几圈。
+ 
+ 
+ *
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<string>} 可用 token，缺失或过期时为空串。
  */
 async function serverToken(env) {
   if (!env || !env.CHD_CRED) return '';
@@ -235,6 +280,13 @@ async function serverToken(env) {
   }
 }
 
+/**
+ * 单台真打平台。只返回结构化结果，不抛异常。
+ * @param {string} id - 设备编号。
+ * @param {string} token - 平台 JWT。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Object>} 含状态与错误信息的结构化结果。
+ */
 async function pileScan(id, token, env) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -266,6 +318,13 @@ async function pileScan(id, token, env) {
   }
 }
 
+/**
+ * 构造单台缓存键；两个数据源分键存储，避免 ID 空间碰撞与 `at` 戳混淆。
+ * @param {string} origin - 缓存命名空间前缀。
+ * @param {string} id - 设备编号。
+ * @param {string} src - 数据源标识（'lvcc' 或其他）。
+ * @returns {string} 完整缓存键。
+ */
 function pileCacheKey(origin, id, src) {
   /* 两个源的 id 空间不重叠（住芒是 XLA… / 驴充充是 15 位数字），但仍然分键存 ——
      万一同一个 id 将来两边都有，共用一条缓存会互相覆盖，而且 `at` 戳一混就查不出来。 */
@@ -322,7 +381,7 @@ async function lvccScan(simId) {
   }
 }
 
-/* ---------------- 来源校验 ----------------
+/* ---------------- [W05] 来源校验 ----------------
  * 只接受本站页面发来的请求。挡掉「拿这个端点当免费代理刷平台」的用法 ——
  * 那种用法会把 Cloudflare 出口也搞进风控，把所有人一起拖下水。
  *
@@ -339,6 +398,11 @@ async function lvccScan(simId) {
  */
 const LOCAL_ORIGIN_RE = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
 
+/**
+ * 提取浏览器请求来源；优先 Origin，缺失时从 Referer 回退解析。
+ * @param {Request} request - 入站请求。
+ * @returns {string} 来源 origin，无法解析时为空串。
+ */
 function requestOrigin(request) {
   const direct = request.headers.get('origin') || '';
   if (direct) return direct;
@@ -347,6 +411,12 @@ function requestOrigin(request) {
   try { return new URL(ref).origin; } catch (e) { return ''; }
 }
 
+/**
+ * 同源校验：允许同源与本地开发源，拒绝非浏览器直连（无 Origin/Referer）。
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @returns {boolean} 是否为同源浏览器请求。
+ */
 function sameSiteRequest(request, url) {
   const origin = requestOrigin(request);
   if (!origin) return false;                 // 非浏览器调用（curl / 脚本 / 服务端对服务端）
@@ -354,6 +424,13 @@ function sameSiteRequest(request, url) {
   return origin === url.origin;
 }
 
+/**
+ * POST /api/pile —— 批量查桩，含边缘缓存、频次与全站预算闸门、双数据源降级。
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function handlePile(request, url, env) {
   if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
 
@@ -595,7 +672,7 @@ async function handlePile(request, url, env) {
 }
 
 
-/* ---------------- 站点汇总代理（/api/shop） ----------------
+/* ---------------- [W06] 站点汇总代理（/api/shop） ----------------
  *
  * 页面自动刷新只打这一个接口，拿到「全校实时空闲口数」。
  * 比逐台查便宜两个数量级：1 个请求 vs 109 个，再加 5 分钟边缘缓存 →
@@ -616,6 +693,11 @@ const SHOP_RATE = 30;            // 单 IP 每分钟最多几次
 const SHOP_FRESH_MIN = 20;
 
 const shopHits = new Map();
+/**
+ * 单 IP 站点汇总频控（60 秒窗口）。
+ * @param {string} ip - 客户端 IP。
+ * @returns {boolean} 是否超过 SHOP_RATE。
+ */
 function shopTooMany(ip) {
   const now = Date.now();
   const rec = shopHits.get(ip) || { n: 0, t: now };
@@ -625,6 +707,13 @@ function shopTooMany(ip) {
   return rec.n > SHOP_RATE;
 }
 
+/**
+ * 向平台请求单个站点的汇总信息，8 秒超时、不抛异常。
+ * @param {string} shopId - 站点 ID。
+ * @param {string} token - 平台 JWT。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Object>} 结构化结果。
+ */
 async function shopFetch(shopId, token, env) {
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 8000);
@@ -651,6 +740,13 @@ async function shopFetch(shopId, token, env) {
   }
 }
 
+/**
+ * POST /api/shop —— 站点汇总信息查询，带同源校验与边缘缓存。
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function handleShop(request, url, env) {
   if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
 
@@ -715,6 +811,12 @@ async function handleShop(request, url, env) {
 // 失败计数只在单个 isolate 内存里，属于「顺手挡一下暴力猜口令」，不是安全边界
 const fails = new Map();
 
+/**
+ * 统一 JSON 响应：UTF-8、no-store，避免中间缓存串数据。
+ * @param {Object} obj - 响应体。
+ * @param {number} [status=200] - HTTP 状态码。
+ * @returns {Response} JSON 响应。
+ */
 function json(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
@@ -726,7 +828,7 @@ function json(obj, status = 200) {
   });
 }
 
-/* ---------------- 快照数据反代（/api/stats、/api/snap） ----------------
+/* ---------------- [W07] 快照数据反代（/api/stats、/api/snap） ----------------
  *
  * 一周回顾的数据在快照 Worker（chd-snap）里，而它挂在 *.workers.dev。
  * 不在前端直连的原因有两条：
@@ -749,6 +851,13 @@ function json(obj, status = 200) {
  */
 const SNAP_ORIGIN = 'https://chd-snap.203147001.workers.dev';
 
+/**
+ * 反代 chd-snap 快照 Worker，按 area 分键缓存只读请求；`?refresh=1` 不缓存。
+ * @param {string} path - '/api/stats' 或 '/api/snap'。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} 快照或统计响应。
+ */
 async function proxySnap(path, url, env) {
   const base = String(env.SNAP_ORIGIN || SNAP_ORIGIN).replace(/\/+$/, '');
   /* v3.49（2026-12-08）：`/api/snap?area=all` 的只读请求也读穿（20 秒）。
@@ -844,10 +953,20 @@ async function safeEqual(a, b) {
   return diff === 0;
 }
 
+/**
+ * 取 Cloudflare 提供的真实客户端 IP。
+ * @param {Request} request - 入站请求。
+ * @returns {string} IP 字符串，缺失时为 'unknown'。
+ */
 function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || 'unknown';
 }
 
+/**
+ * 管理员口令失败频控：窗口内超过 MAX_FAILS 即拒绝继续尝试。
+ * @param {string} ip - 客户端 IP。
+ * @returns {boolean} 是否被临时封禁。
+ */
 function tooMany(ip) {
   const rec = fails.get(ip);
   if (!rec) return false;
@@ -858,13 +977,18 @@ function tooMany(ip) {
   return rec.n >= MAX_FAILS;
 }
 
+/**
+ * 累加管理员口令失败次数；超窗自动重置计数。
+ * @param {string} ip - 客户端 IP。
+ * @returns {void}
+ */
 function bumpFail(ip) {
   const rec = fails.get(ip);
   if (!rec || Date.now() - rec.at > FAIL_WINDOW_MS) fails.set(ip, { n: 1, at: Date.now() });
   else rec.n += 1;
 }
 
-/* ---------------- /api/cred 的**读**频控 ----------------
+/* ---------------- [W08] /api/cred 的**读**频控 ----------------
  *
  * 读接口原来完全不限流：写个循环就能把密文拉走存档，慢慢猜。
  * 密文本身解不开（PBKDF2 20 万轮 + AES-GCM），所以这不是「防解密」，
@@ -880,6 +1004,11 @@ const CRED_HITS = new Map();
 const CRED_RATE = 60;              // 单 IP 每分钟最多读几次
 const CRED_WINDOW_MS = 60000;
 
+/**
+ * GET /api/cred 的读频控（60 秒窗口，CRED_RATE 次）。
+ * @param {string} ip - 客户端 IP。
+ * @returns {boolean} 是否超限。
+ */
 function credTooMany(ip) {
   const now = Date.now();
   const rec = CRED_HITS.get(ip) || { n: 0, t: now };
@@ -929,7 +1058,7 @@ const RETIRED = new Set([
 /* 目录级：`/redesign/*` 整个都是内部样张，一条前缀挡完比逐个列省心 */
 const RETIRED_PREFIX = ['/redesign/'];
 
-/* ---------------- 违规车牌登记（v3.20，2026-11-10）----------------
+/* -------------[W09] --- 违规车牌登记（v3.20，2026-11-10）----------------
  *
  * 三套时间口径别混：
  *   PLATE_WINDOW_DAYS = 明细能留多久（过期惰性清理）；
@@ -999,10 +1128,20 @@ const PLATE_DDL = [
 ];
 let plateSchemaReady = false;
 
+/**
+ * 检查车牌模块所需的 D1 与两套密钥绑定是否齐备。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {boolean} 是否启用。
+ */
 function plateEnvReady(env) {
   return !!(env && env.PLATE_DB && env.PLATE_HMAC_KEY && env.PLATE_AES_KEY);
 }
 
+/**
+ * 幂等初始化车牌 D1 表结构与行数计数器（每 isolate 一次）。
+ * @param {D1Database} db - D1 绑定。
+ * @returns {Promise<void>}
+ */
 async function plateInit(db) {
   if (plateSchemaReady) return;
   await db.batch(PLATE_DDL.map((sql) => db.prepare(sql)));
@@ -1014,17 +1153,32 @@ async function plateInit(db) {
   plateSchemaReady = true;
 }
 
-/* 日与月都按北京时间 UTC+8 的自然边界算。用 UTC 会在每天早上 8 点重置，
-   用户会以为额度凭空回来了。 */
+/** 日与月都按北京时间 UTC+8 的自然边界算。用 UTC 会在每天早上 8 点重置，
+   用户会以为额度凭空回来了。 
+ 
+ *
+ * @param {number} ts - 毫秒时间戳。
+ * @returns {string} 北京时间 YYYYMMDD。
+ */
 function plateDay(ts) {
   return new Date(ts + 8 * 3600000).toISOString().slice(0, 10).replace(/-/g, '');
 }
+/**
+ * 将毫秒时间戳按北京时间（UTC+8）格式化为 YYYY-MM。
+ * @param {number} ts - 毫秒时间戳。
+ * @returns {string} 月份键。
+ */
 function plateYm(ts) {
   return new Date(ts + 8 * 3600000).toISOString().slice(0, 7);
 }
 
-/* 车牌归一：全角转半角、各类连字符统一、去空白、大写。
-   normKey() 被 U+2011 坑过，这里同样先把那些看着一样的横杠收掉。 */
+/** 车牌归一：全角转半角、各类连字符统一、去空白、大写。
+   normKey() 被 U+2011 坑过，这里同样先把那些看着一样的横杠收掉。 
+ 
+ *
+ * @param {*} s - 原始输入。
+ * @returns {string} 归一化车牌。
+ */
 function normPlate(s) {
   let v = String(s == null ? '' : s)
     .replace(/[\u2010-\u2015\u2212]/g, '-')
@@ -1034,11 +1188,21 @@ function normPlate(s) {
   return v;
 }
 
+/**
+ * 字节数组转 Base64（Worker 运行时无 Buffer）。
+ * @param {Uint8Array} bytes - 字节数组。
+ * @returns {string} Base64 字符串。
+ */
 function plateB64(bytes) {
   let s = '';
   for (let i = 0; i < bytes.length; i += 1) s += String.fromCharCode(bytes[i]);
   return btoa(s);
 }
+/**
+ * Base64 字符串转字节数组。
+ * @param {string} s - Base64 字符串。
+ * @returns {Uint8Array} 字节数组。
+ */
 function plateUnb64(s) {
   const raw = atob(s);
   const out = new Uint8Array(raw.length);
@@ -1046,6 +1210,12 @@ function plateUnb64(s) {
   return out;
 }
 
+/**
+ * HMAC-SHA256 十六进制摘要，用于车牌不可逆主键。
+ * @param {string} text - 待摘要文本。
+ * @param {string} secret - 密钥。
+ * @returns {Promise<string>} 十六进制摘要。
+ */
 async function plateHmac(text, secret) {
   const key = await crypto.subtle.importKey(
     'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -1056,12 +1226,23 @@ async function plateHmac(text, secret) {
   return hex;
 }
 
+/**
+ * 由密钥派生 AES-GCM CryptoKey。
+ * @param {string} secret - 密钥。
+ * @returns {Promise<CryptoKey>} AES-GCM 密钥。
+ */
 async function plateAesKey(secret) {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(secret));
   return crypto.subtle.importKey('raw', digest, { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']);
 }
 
-/* 随机 IV 每次都换，所以密文不能当主键，主键始终是 HMAC 后的 plate_hash。 */
+/** 随机 IV 每次都换，所以密文不能当主键，主键始终是 HMAC 后的 plate_hash。 
+ 
+ *
+ * @param {string} text - 明文。
+ * @param {string} secret - 密钥。
+ * @returns {Promise<string>} Base64 编码的 IV 与密文。
+ */
 async function plateEncrypt(text, secret) {
   const key = await plateAesKey(secret);
   const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1070,6 +1251,12 @@ async function plateEncrypt(text, secret) {
   return plateB64(iv) + ':' + plateB64(new Uint8Array(buf));
 }
 
+/**
+ * 解密车牌密文；格式非法或解密失败时返回空串，不抛异常。
+ * @param {string} rec - `iv:cipher` 密文。
+ * @param {string} secret - 密钥。
+ * @returns {Promise<string>} 明文车牌。
+ */
 async function plateDecrypt(rec, secret) {
   try {
     const [iv64, data64] = String(rec || '').split(':');
@@ -1083,8 +1270,17 @@ async function plateDecrypt(rec, secret) {
   }
 }
 
-/* 原子扣次：先占位行，再用带条件的 UPDATE 抢额度，changes===1 才算抢到。
-   先读后写在并发下必超发；KV 没有 CAS 且免费 1000 写/天，不能用。 */
+/** 原子扣次：先占位行，再用带条件的 UPDATE 抢额度，changes===1 才算抢到。
+   先读后写在并发下必超发；KV 没有 CAS 且免费 1000 写/天，不能用。 
+ 
+ *
+ * @param {D1Database} db - D1 绑定。
+ * @param {string} scope - 配额域。
+ * @param {string} key - 配额键。
+ * @param {string} day - 日期键。
+ * @param {number} limit - 当日上限。
+ * @returns {Promise<boolean>} 是否放行。
+ */
 async function plateQuota(db, scope, key, day, limit) {
   await db.prepare('INSERT OR IGNORE INTO plate_quota(scope,key,day,used) VALUES(?,?,?,0)')
     .bind(scope, key, day).run();
@@ -1094,9 +1290,15 @@ async function plateQuota(db, scope, key, day, limit) {
   return !!(r && r.meta && r.meta.changes === 1);
 }
 
-/* 抽样惰性清理：免费版 cron 只有 5 条且已被快照站主时钟占满，加不了定时任务。
+/** 抽样惰性清理：免费版 cron 只有 5 条且已被快照站主时钟占满，加不了定时任务。
    reports 按 180 天分批删，月汇总按整月淘汰；月汇总是登记时累加的、不读明细，
-   所以两者各自清理也不会对不上。 */
+   所以两者各自清理也不会对不上。 
+ 
+ *
+ * @param {D1Database} db - D1 绑定。
+ * @param {number} now - 当前毫秒时间戳。
+ * @returns {Promise<number>} 本次删除行数。
+ */
 async function plateCleanup(db, now) {
   const cutoff = now - PLATE_WINDOW_DAYS * 86400000;
   const del = await db.prepare(
@@ -1116,13 +1318,24 @@ async function plateCleanup(db, now) {
   await db.prepare('DELETE FROM plate_quota WHERE day<?').bind(plateDay(cutoff)).run();
 }
 
-/* 总量闸门：正常路径只读一行计数器，不碰明细表。触顶才做两件贵的事 ——
+/** 总量闸门：正常路径只读一行计数器，不碰明细表。触顶才做两件贵的事 ——
    强制清一次 180 天前的记录，再用真实 COUNT 复核并自校正
-   （计数器虚高时自愈，不会因为运维手工删库就一直误拒）。 */
+   （计数器虚高时自愈，不会因为运维手工删库就一直误拒）。 
+ 
+ *
+ * @param {D1Database} db - D1 绑定。
+ * @returns {Promise<number>} 明细总行数。
+ */
 async function plateRows(db) {
   const v = await db.prepare("SELECT val FROM plate_meta WHERE key='rows'").first('val');
   return Number(v || 0);
 }
+/**
+ * 总量硬闸门：触顶时先清理过期数据并自校正计数器，再决定是否放行写入。
+ * @param {D1Database} db - D1 绑定。
+ * @param {number} now - 当前毫秒时间戳。
+ * @returns {Promise<boolean>} 是否允许继续写入。
+ */
 async function plateCapGuard(db, now) {
   if ((await plateRows(db)) < PLATE_TOTAL_CAP) return true;
   await plateCleanup(db, now);
@@ -1131,6 +1344,11 @@ async function plateCapGuard(db, now) {
   return n < PLATE_TOTAL_CAP;
 }
 
+/**
+ * 生成前端可读的车牌模块配置（不含任何密钥）。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Object} 配置常量。
+ */
 function plateConfig(env) {
   return {
     ok: true,
@@ -1146,14 +1364,28 @@ function plateConfig(env) {
   };
 }
 
+/**
+ * 将来源标识或客户端 IP 做 HMAC，防止高频刷库时按明文 IP 追踪。
+ * @param {Request} request - 入站请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @param {string} raw - 原始来源串。
+ * @returns {Promise<string>} HMAC 摘要。
+ */
 async function plateSrcHash(request, env, raw) {
   const src = String(raw || '').slice(0, 64);
   return plateHmac(src || clientIp(request), env.PLATE_HMAC_KEY);
 }
 
-/* GET /api/plate —— 不带 q 时返回配置常量（前端据此显隐入口）；
+/** GET /api/plate —— 不带 q 时返回配置常量（前端据此显隐入口）；
    带 q 时返回近 180 天的次数与按校区分布。未命中也扣次，避免额度变成
-   「哪些车牌登记过」的枚举探测器。 */
+   「哪些车牌登记过」的枚举探测器。 
+ 
+ *
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function plateQuery(request, url, env) {
   const cfg = plateConfig(env);
   const q = url.searchParams.get('q');
@@ -1188,9 +1420,15 @@ async function plateQuery(request, url, env) {
   });
 }
 
-/* POST /api/plate/report —— 车牌 + 事由 + 校区。
+/** POST /api/plate/report —— 车牌 + 事由 + 校区。
    🔴 每日 2 次按 plate_hash + day 全局计，不按校区：否则换个校区就能把额度翻 4 倍。
-   🔴 幂等唯一键 (plate_hash, src_hash, day)：同设备同日同车牌重复提交不扣额度。 */
+   🔴 幂等唯一键 (plate_hash, src_hash, day)：同设备同日同车牌重复提交不扣额度。 
+ 
+ *
+ * @param {Request} request - 入站请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function plateReport(request, env) {
   if (!plateEnvReady(env)) return json({ ok: false, error: 'plate_disabled' }, 503);
   let body;
@@ -1276,9 +1514,16 @@ async function plateReport(request, env) {
   return json({ ok: true, total: Number(total || 0), queryDays: PLATE_QUERY_DAYS });
 }
 
-/* 🔴 管理员端点只认服务端这把密钥：前端 cpk.unlocked 是 sessionStorage 里的
+/** 🔴 管理员端点只认服务端这把密钥：前端 cpk.unlocked 是 sessionStorage 里的
    UI 开关，HTTP 请求根本不带它，curl 也能绕过页面直接打接口。
-   优先用独立的 PLATE_ADMIN_TOKEN；没配才退回全站共用的 ADMIN_TOKEN。 */
+   优先用独立的 PLATE_ADMIN_TOKEN；没配才退回全站共用的 ADMIN_TOKEN。 
+ 
+ *
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<boolean>} 是否通过鉴权。
+ */
 async function plateAdminOk(request, url, env) {
   const secret = (env && (env.PLATE_ADMIN_TOKEN || env.ADMIN_TOKEN)) || '';
   if (!secret) return false;
@@ -1289,9 +1534,16 @@ async function plateAdminOk(request, url, env) {
 
 /* GET /api/admin/plate/rank —— 按自然月 + 可选校区出 Top N，并回可筛选的月份列表。
    只走预汇总表的索引，不对 18 万行明细做分组。 */
-/* GET /api/admin/plate/rank —— 按「某一天」或「整月」+ 可选校区出 Top N。
+/** GET /api/admin/plate/rank —— 按「某一天」或「整月」+ 可选校区出 Top N。
    🔴 日榜 / 月榜两条路径都不要泄漏 0 次明文车牌：月榜走预汇总表加 AND cnt>0；
-      日榜从 reports 明细现聚、用 HAVING cnt>0。写口令只在 JWT 校验通过后才到这。 */
+      日榜从 reports 明细现聚、用 HAVING cnt>0。写口令只在 JWT 校验通过后才到这。 
+ 
+ *
+ * @param {Request} request - 入站请求。
+ * @param {URL} url - 当前请求 URL。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function plateRank(request, url, env) {
   if (!(await plateAdminOk(request, url, env))) {
     return json({ ok: false, error: 'bad_token' }, 401);
@@ -1330,9 +1582,17 @@ async function plateRank(request, url, env) {
   });
 }
 
-/* 月榜走预汇总表（只扫索引，不碰 18 万行明细）。
+/** 月榜走预汇总表（只扫索引，不碰 18 万行明细）。
    🔴 必须 AND m.cnt>0：撤销后 plate_month 仍可能留 cnt=0 的行，不滤就会把
-   「0 次」的明文车牌泄漏到榜单（这就是撤销后榜单出现「0 次」车牌的根因）。 */
+   「0 次」的明文车牌泄漏到榜单（这就是撤销后榜单出现「0 次」车牌的根因）。 
+ 
+ *
+ * @param {D1Database} db - D1 绑定。
+ * @param {string} ym - 月份键 YYYY-MM。
+ * @param {string} campus - 校区键，空串为全校区。
+ * @param {number} limit - 返回条数上限。
+ * @returns {Promise<Array<Object>>} 榜单行。
+ */
 async function plateRankMonth(db, ym, campus, limit) {
   const sql = campus
     ? 'SELECT m.plate_hash AS ph, m.cnt AS cnt, p.plate_enc AS enc, p.last_at AS last_at '
@@ -1352,8 +1612,16 @@ async function plateRankMonth(db, ym, campus, limit) {
   }));
 }
 
-/* 按天榜直接从 reports 明细聚：某一天的总次数 + 各事由分布 + 最近时间。
-   reports.day 存的是 YYYYMMDD（无横杠），前端传 YYYY-MM-DD，这里去横杠对齐。 */
+/** 按天榜直接从 reports 明细聚：某一天的总次数 + 各事由分布 + 最近时间。
+   reports.day 存的是 YYYYMMDD（无横杠），前端传 YYYY-MM-DD，这里去横杠对齐。 
+ 
+ *
+ * @param {D1Database} db - D1 绑定。
+ * @param {string} day - 日期键 YYYY-MM-DD。
+ * @param {string} campus - 校区键，空串为全校区。
+ * @param {number} limit - 返回条数上限。
+ * @returns {Promise<Array<Object>>} 榜单行。
+ */
 async function plateRankDay(db, day, campus, limit) {
   const agg = 'COUNT(*) AS cnt, '
     + 'SUM(CASE WHEN r.reason=? THEN 1 ELSE 0 END) AS pull, '
@@ -1387,9 +1655,15 @@ async function plateRankDay(db, day, campus, limit) {
   }));
 }
 
-/* POST /api/admin/plate/revoke —— 撤销某车牌某月（可限定校区）的全部登记。
+/** POST /api/admin/plate/revoke —— 撤销某车牌某月（可限定校区）的全部登记。
    明细删掉后 180 天查询次数自动变少；预汇总表按删掉的条数逐项回退。
-   这是民法典 1195 通知删除的最低落地形态。 */
+   这是民法典 1195 通知删除的最低落地形态。 
+ 
+ *
+ * @param {Request} request - 入站请求。
+ * @param {Object} env - Worker 环境绑定。
+ * @returns {Promise<Response>} JSON 响应。
+ */
 async function plateRevoke(request, env) {
   if (!(await plateAdminOk(request, new URL(request.url), env))) {
     return json({ ok: false, error: 'bad_token' }, 401);
@@ -1483,7 +1757,7 @@ export default {
       });
     }
 
-    // ---- 自检端点：配完绑定后打开这个 URL 就能确认通没通 ----
+    // ---- [W10] 自检端点：配完绑定后打开这个 URL 就能确认通没通 ----
     if (path === '/api/ping') {
       // 只回「变量名」，不回值：能区分「名字拼错」和「这个环境里压根没有」
       const hints = Object.keys(env || {}).filter((k) => /admin|token|pass|secret|proxy/i.test(k));
@@ -1497,14 +1771,14 @@ export default {
       });
     }
 
-    // ---- 平台查询代理：批量代打 + 边缘缓存（见文件上方注释） ----
+    // ---- [W11] 平台查询代理：批量代打 + 边缘缓存（见文件上方注释） ----
     if (path === '/api/pile') return handlePile(request, url, env);
     if (path === '/api/shop') return handleShop(request, url, env);
 
-    // ---- 一周回顾 / 快照：反代快照 Worker ----
+    // ---- [W12] 一周回顾 / 快照：反代快照 Worker ----
     if (path === '/api/stats' || path === '/api/snap') return proxySnap(path, url, env);
 
-    // ---- 违规车牌登记（v3.20）。🔴 必须在下面 :909 的 404 兜底之前注册 ----
+    // ---- [W13] 违规车牌登记（v3.20）。🔴 必须在下面 :909 的 404 兜底之前注册 ----
     // 绑定没配好时返回 enabled:false / 503，不影响查桩主功能。
     if (path === '/api/plate') {
       if (request.method === 'GET' || request.method === 'HEAD') {
@@ -1525,7 +1799,7 @@ export default {
       return plateRevoke(request, env);
     }
 
-    // ---- 自动续期的运行结果上报（v3.05，只写；读走 GET /api/cred 的 renew 字段） ----
+    // ---- [W14] 自动续期的运行结果上报（v3.05，只写；读走 GET /api/cred 的 renew 字段） ----
     /* 为什么要有这条：换证是**无人值守**的（见本机 tools/cred_autorenew.py），
        成功了页面靠 exp 变新能看出来，**失败了却只有一个 `expired`**，分不清
        「刚过期、任务还没轮到」和「连续失败三天了」。所以让脚本每跑一次就报一次。 */
@@ -1602,7 +1876,7 @@ export default {
       });
     }
 
-    // ---- 写：必须带写口令 ----
+    // ---- [W15] 写：必须带写口令 ----
     if (request.method === 'POST') {
       if (!env.ADMIN_TOKEN) return json({ ok: false, error: 'token_not_set' }, 501);
 

@@ -1,24 +1,41 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-page-node-id="k3F6jVn0EJJz8aHd4Fq6PW">
-<head data-page-node-id="sTPcYhFTyifJ7PHTTxvtYe">
-<meta charset="utf-8" data-page-node-id="60SKT6PEANR0y1hpcjzoUH">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" data-page-node-id="ivpO3Yk9vLSFcRNzmY9ZRp">
+<html lang="zh-CN">
+<head><!--
+  ============================================================================
+  长安大学充电桩查询 · 单页应用入口（index.html）
+  ----------------------------------------------------------------------------
+  文件结构：
+    头部      主样式块 + 两段带回退标记的 mwg-modern-opt 优化样式
+    主体      设备 / 地图 / 设置三页签 DOM 与功能弹窗
+    内联脚本  按 [S01]~[S43] 分节（见脚本开头分区索引）
+  依赖加载顺序：
+    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=191 (defer) -> 内联脚本
+  维护约定：
+    - 全文件 CRLF，改完核 bareLF=0；发布守门见 tools/check_release.py。
+    - 升版需同步 #app-ver、所有 ?v= 与 sw.js 的 CACHE；改完本文件单独再换一次 CACHE。
+    - 真设备号只放 private/devices.private.json，源码一律保留 PILE#### 占位符。
+    - CSS 注释正文避免会提前结束注释的字符序列（历史上曾导致整页白屏）。
+    - 🔴 事故档案注释记录线上真实故障，是维护资产，勿批量清理。
+  ============================================================================
+-->
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>长安大学充电桩查询，by长歌</title>
-<meta name="theme-color" content="#1D9E75" data-page-node-id="7JyeX4wRAx0ZC5opzrpbC7">
+<meta name="theme-color" content="#1D9E75">
 <meta name="theme-color" content="#171917" media="(prefers-color-scheme: dark)">
 <meta name="color-scheme" content="light dark">
-<meta name="description" content="手机直连充电平台查看空位，不需要电脑" data-page-node-id="y6vtL30mP7I9A59D6jMDT2">
-<meta name="apple-mobile-web-app-capable" content="yes" data-page-node-id="jsMtEfsTiad7LYf5ZZ6yM4">
-<meta name="mobile-web-app-capable" content="yes" data-page-node-id="e9dBXgtKkYTxs9xRoZJP0B">
-<meta name="apple-mobile-web-app-title" content="长歌充电桩" data-page-node-id="eRwcRDfpFJ4gwlhfMdipEt">
-<meta name="apple-mobile-web-app-status-bar-style" content="default" data-page-node-id="lsYHGNynFUn1CNN4FDNHr5">
-<link rel="manifest" href="manifest.webmanifest" data-page-node-id="37w2qRb5pUCdGMJKQdF8xD">
+<meta name="description" content="手机直连充电平台查看空位，不需要电脑">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="长歌充电桩">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
   <!-- 弱网提速（v2.53）：高德是懒加载的，但 DNS 解析省不掉 —— 先挂一条
        dns-prefetch（零流量、零连接，只提前查一次域名），流量/校园网下
        第一次点开地图能快 100~300ms。真正的连接预热在 boot 空闲时做。 -->
   <link rel="dns-prefetch" href="//webapi.amap.com">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1" data-page-node-id="kv5aEYIpwFLoyWgZthugVe">
-<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1" data-page-node-id="o0N3MXmPgw5Bg7v5u1qUBk">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
+<link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1">
 <style>
   :root{
     /* v3.21：声明本页支持双主题，原生控件与首帧画布才会跟着系统走 */
@@ -1396,7 +1413,7 @@
   }
   .est-brand b{display:block; font-weight:500; color:var(--muted); margin-bottom:3px}
 
-  /* ---- 充电记录（v3.08 建，v3.09 补日期 / 时长 / 趋势图，v3.10 手填电量 + 补登）----
+  /* ---- [S01] 充电记录（v3.08 建，v3.09 补日期 / 时长 / 趋势图，v3.10 手填电量 + 补登）----
      纯本机功能：只读写 localStorage('cpk.charge.log')，一个请求都不发。
      🔴 类名一律 clog-*，**别用 chg-***：「版本更新」弹窗（本文件 170 行起）已经占了
         .chg-list 与 .chg-item。v3.08 撞过一次 —— 那边条目被染成 flex、这边每行
@@ -1553,7 +1570,7 @@
   .note a{color:var(--free-deep); text-decoration:underline}
   .note code{background:var(--code-bg); border:1px solid var(--line); border-radius:5px; padding:1px 4px; font-size:11.5px}
 
-  /* ---- 一周回顾（数据来自 /api/stats，与上面那套「本地历史」无关） ----
+  /* ---- [S02] 一周回顾（数据来自 /api/stats，与上面那套「本地历史」无关） ----
      刻意复用已有组件 —— .loc-pill（地址档）/ .usage-sec / .usage-chart ——
      那几组已经带了暗色与像素皮肤的适配，新加一套 .rv-* 就要再写一遍 @media，
      早晚两边不一致。 */
@@ -1613,7 +1630,7 @@
   .rv-note-line:first-child{margin-top:10px}
   /* 数字单独上色：绿 = 「这里真有个数」，和页面上「空闲」同一个绿。 */
   .rv-num{color:var(--free-deep); font-weight:700; font-variant-numeric:tabular-nums}
-  /* ---- 使用情况统计 ---- */
+  /* ---- [S03] 使用情况统计 ---- */
   .usage-filter{display:flex; flex-wrap:nowrap; gap:8px; margin-bottom:10px;
     overflow-x:auto; -webkit-overflow-scrolling:touch; padding-bottom:4px; scrollbar-width:none}
   .usage-filter::-webkit-scrollbar{display:none}
@@ -2211,9 +2228,9 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
 </style>
 <!-- MODERN WEB OPTIMIZATION V2 END -->
 </head>
-<body data-page-node-id="8y3w5zEAPguesY5kiGgU2q">
+<body>
 
-<div class="wrap" id="page-devices" data-page-node-id="8vpBUQ7bJTdt7N3KiEekot">
+<div class="wrap" id="page-devices">
   <!-- v3.39：设备页与地图页**共用这一块头部**（标题 / 通知 / 刷新 / 一周回顾 / 使用说明 /
        空闲插座与更新时间 / 校区胶囊与地址胶囊）。切到地图时整块 appendChild 进地图页，
        切回设备页再搬回来（见 setTab）。
@@ -2223,13 +2240,13 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
        ⚠️ 搬进地图页时「一周回顾 / 使用说明」那一行由 CSS 收掉（.map-dialog > #app-head
           .head-actions{display:none}）—— 那两颗跟地图无关，却占一整行。设备页照常显示。 -->
   <div id="app-head">
-  <header data-page-node-id="xpI8NsKzi0nHYAH5D3RjXs">
-    <div class="head-top" data-page-node-id="bNFvfAEYIuVvAVG5A0D3Rg">
+  <header>
+    <div class="head-top">
       <div>
-        <h1 data-page-node-id="8cCep9m9QumF173Welrzdi">长安大学充电桩查询</h1>
+        <h1>长安大学充电桩查询</h1>
         <!-- 副标题（v2.59）：原来的「by长歌 · 致谢 & 贡献名单」已下线 ——
              开发者与致谢名单统一收进「设置 › 关于」，首页只留一句范围说明。 -->
-        <div class="sub" id="sub" data-page-node-id="mWi9c9mTrdTE6oqwHFpZSH">渭水校区</div>
+        <div class="sub" id="sub">渭水校区</div>
       </div>
       <div class="head-icons">
         <!-- 版本更新公告（2026-10-29）。红点由 syncChangelogDot() 控制：
@@ -2242,16 +2259,16 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
         </button>
         <!-- v3.39：齿轮设置入口下线 —— 底部 tab 已经有「设置」，再留一颗齿轮就是两个入口。
              需要打开设置的地方一律走 setTab('settings') / openSyncDialog()。 -->
-        <button class="icon-btn" id="refresh" data-page-node-id="Z7Wjk82ESACJPefc6MXIFG">刷新</button>
+        <button class="icon-btn" id="refresh">刷新</button>
       </div>
     </div>
-    <div class="head-actions" data-page-node-id="Q3boauP5Su80GKToe6W0jU">
+    <div class="head-actions">
       <!-- v3.39：地图入口挪到底部 tab，这里不再留第二颗「地图」按钮。 -->
       <!-- 2026-10-29：一周回顾入口上线。数据来自快照 Worker 每小时落库的 /api/stats
            （跨设备、跨地址统一口径，不依赖「这台手机开着页面」）。
            ⚠️ 它和下面那个**没有入口**的 `#usage-dialog`（2026-10-25 下线的「本地历史」
            版本）是两套东西：那套读 localStorage、只覆盖本机刷新过的时段，一直留着没删。 -->
-      <button class="icon-btn" id="review-open" data-page-node-id="review-open-btn">一周回顾</button>
+      <button class="icon-btn" id="review-open">一周回顾</button>
       <!-- 2026-10-25 第六轮：「一周数据」入口**先下掉**（产品方要求，功能保留待用）——
            弹窗 `#usage-dialog` 与 `openUsageDialog()` 都留着，只是没人能点开它；
            对应绑定改成存在才绑，否则 `$('usage-open')` 为 null 会抛错、后面整段 boot 断掉。
@@ -2263,7 +2280,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
     </div>
   </header>
 
-  <div class="banner" id="banner" hidden data-page-node-id="x7L6Gbhv1ZDYOfOXiGxOOL"></div>
+  <div class="banner" id="banner" hidden></div>
 
   <!-- 天气提醒（v2.92）：未来 24 小时有雨/雪/冻雨/雷暴时，在这里挂一句
        「预计约 3 小时后有雨，请合理规划充电时间」。
@@ -2294,9 +2311,9 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
           决定这块卡显示不显示。两者都没有之后，「首屏插入一块 → 页面抖一下」
           这个问题本身也消失了（当初做那段是为了压 CLS）。 -->
 
-  <div class="stats" id="stats" hidden data-page-node-id="5x1j2QDohgutPLD0k1nbee">
-    <div class="stat stat--free" id="stat-free" data-page-node-id="VF9BnkcoZS3CBHClACttK4"><div class="stat-line"><b class="free" id="s-free" data-page-node-id="8KiCFjRHb57uVEwYg4SeN0">–</b><span data-page-node-id="Mqk5tE3OM0RDro1qnSSyXt">空闲插座</span></div><small class="stat-sub" id="s-free-sub">共统计 –/（–）插座</small></div>
-    <div class="stat stat--time" data-page-node-id="EvSCvZrMYRFGd0cC9sewCg"><div class="stat-stack"><b id="s-time" class="stat-time" data-page-node-id="3wstmKTUeo1VMQ7z6XI5wN">–</b><span class="stat-cap" id="stat-time-cap" data-page-node-id="WWX2YKA9UKp2MCAXiyTkVE">更新时间</span></div></div>
+  <div class="stats" id="stats" hidden>
+    <div class="stat stat--free" id="stat-free"><div class="stat-line"><b class="free" id="s-free">–</b><span>空闲插座</span></div><small class="stat-sub" id="s-free-sub">共统计 –/（–）插座</small></div>
+    <div class="stat stat--time"><div class="stat-stack"><b id="s-time" class="stat-time">–</b><span class="stat-cap" id="stat-time-cap">更新时间</span></div></div>
   </div>
 
   <!-- 🔴 2026-10-25 产品方：`#live-line`（全站实时空闲 N 口）整块下线，DOM 与 `.live-line` CSS 均已删除。
@@ -2346,19 +2363,19 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
        不用等 body 末尾那 6100 行脚本跑完。render() 第一次执行是 innerHTML 整体替换，
        会把它们冲掉，不需要清理。去掉它们不会影响功能，但会让开屏重新变白。 -->
 
-  <div id="cards" data-page-node-id="8dJbxVZ2f0nZ2HYyDxY8rj">
+  <div id="cards">
     <div class="card" aria-hidden="true"><div class="card-head"><div><span class="sk-bar sk-name"></span><span class="sk-bar sk-loc"></span></div></div><div class="sk-dots"><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i></div><div class="sk-foot"><span class="sk-bar" style="width:92px"></span><span class="sk-bar" style="width:50px"></span></div></div>
     <div class="card" aria-hidden="true"><div class="card-head"><div><span class="sk-bar sk-name"></span><span class="sk-bar sk-loc"></span></div></div><div class="sk-dots"><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i></div><div class="sk-foot"><span class="sk-bar" style="width:92px"></span><span class="sk-bar" style="width:50px"></span></div></div>
     <div class="card" aria-hidden="true"><div class="card-head"><div><span class="sk-bar sk-name"></span><span class="sk-bar sk-loc"></span></div></div><div class="sk-dots"><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i><i class="sk-dot"></i></div><div class="sk-foot"><span class="sk-bar" style="width:92px"></span><span class="sk-bar" style="width:50px"></span></div></div>
   </div>
-  <div class="empty" id="empty" hidden data-page-node-id="rdd1eNDB34GTWu4KBCouMo"></div>
+  <div class="empty" id="empty" hidden></div>
 
-  <footer data-page-node-id="FcAfbyjWi7cXyHxRagdnt4">
+  <footer>
     <div class="foot-contact">
-      <div class="foot-line">反馈邮箱 <a href="mailto:2742973313@qq.com" class="foot-link" data-page-node-id="contact-mail">2742973313@qq.com</a></div>
-      <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open data-page-node-id="qq-group">1128669064</a></div>
+      <div class="foot-line">反馈邮箱 <a href="mailto:2742973313@qq.com" class="foot-link">2742973313@qq.com</a></div>
+      <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open>1128669064</a></div>
     </div>
-    <p class="foot-note" data-page-node-id="foot-disclaimer">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
+    <p class="foot-note">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
     <div id="app-ver" class="foot-ver">版本 v3.50</div>
   </footer>
 </div>
@@ -3753,13 +3770,13 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
   </div>
 </dialog>
 
-<dialog id="token-dialog" aria-label="换一串凭证" data-page-node-id="jayPCSBtsA7KNV7JuFT85w">
-  <div class="dlg-body" data-page-node-id="HADE5zscwgsKAwKDBVKmDp">
-    <div class="dlg-head" data-page-node-id="G7oG6mt1ow0ZHOWA8niUJQ">
-      <h2 data-page-node-id="lkqygmoRxhXWrSrJ0k9mad">换一串凭证</h2>
-      <button class="x-btn" data-close data-page-node-id="NTEj2V0cPHy3OJCVPEVOto" aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+<dialog id="token-dialog" aria-label="换一串凭证">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h2>换一串凭证</h2>
+      <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
-    <label for="token-input" data-page-node-id="skZzb3rszK7hZ7o0RFz70n">凭证内容</label>
+    <label for="token-input">凭证内容</label>
     <textarea id="token-input" placeholder="粘贴凭证" autofocus></textarea>
     <!-- 🔴 2026-11-01 v2.67：这里是「让全站用上」的唯一入口。
          10-27 删掉内置同步密钥之后，老的那条 cloudPush 链路恒 null，
@@ -3767,19 +3784,19 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
          用户以为传上去了，其实只写内存，刷新就没了。现在改成显式填口令直传 /api/cred。 -->
     <label for="token-admin">写口令</label>
     <input type="password" id="token-admin" placeholder="可留空" autocomplete="off">
-    <div class="row" data-page-node-id="ojC1CKL1qX6f8MB7feYwl2">
-      <button class="icon-btn" id="token-paste" data-page-node-id="JTagd0BRSPfyU03JWoFKV0">粘贴</button>
-      <button class="icon-btn primary" id="token-save" data-page-node-id="5HKTbWF2KJL7rAIea8PCZP">校验并保存</button>
+    <div class="row">
+      <button class="icon-btn" id="token-paste">粘贴</button>
+      <button class="icon-btn primary" id="token-save">校验并保存</button>
     </div>
-    <div class="note" id="token-note" data-page-node-id="q16Fi4WMiRs70q0HDzl5ua"></div>
+    <div class="note" id="token-note"></div>
   </div>
 </dialog>
 
-<dialog id="settings-dialog" aria-label="设备与设置" data-page-node-id="MVN8q4d6qy5mnEFnawTh3n">
-  <div class="dlg-body" data-page-node-id="WJsDosnAKwM1LJ435whhAP">
-    <div class="dlg-head" data-page-node-id="ZhfxhwDAE3mB8v0P21YuvF">
-      <h2 data-page-node-id="FYar4wNT6i9MjN8yuaVBey">设备与设置</h2>
-      <button class="x-btn" data-close data-page-node-id="zanNl501XbLAkE3C67gAro" aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+<dialog id="settings-dialog" aria-label="设备与设置">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h2>设备与设置</h2>
+      <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
     </div>
 
     <!-- 🔴 2026-10-24：凭证框已**搬走**到 `#sync-dialog`（设置 → 设备凭证，所有人可见），
@@ -3788,15 +3805,15 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
          这里只留一句指引，别再把它复制回来（复制 = 文档里两个同 id，`getElementById` 只认靠前的）。 -->
     <p class="note" style="margin-top:0">凭证状态与更新入口在「设置 → 设备凭证」里，所有人可见。</p>
 
-    <label for="devices-input" data-page-node-id="DGjs0M3GYAb4rdnX7K6jZt">要看的设备，每行一个：<code data-page-node-id="KsL6Gk1UTPQAxSxX9zgksQ">桩号 名称 @地址</code></label>
+    <label for="devices-input">要看的设备，每行一个：<code>桩号 名称 @地址</code></label>
     <textarea id="devices-input" placeholder="PILE0036 渭水校区 TY-36 号桩 @渭水-朝晖体育场南&#10;PILE0098 渭水校区 W-04 号桩 @渭水-物业服务中心"></textarea>
-    <div class="row" data-page-node-id="KXaFTpYMXwCDHfjWFWlXjn">
-      <button class="icon-btn" id="devices-reset" data-page-node-id="GDhvRnKGFR7m3dpjzPquCO">恢复默认</button>
-      <button class="icon-btn primary" id="devices-save" data-page-node-id="AnEKZEa36Z07EnspGF50QG">保存</button>
+    <div class="row">
+      <button class="icon-btn" id="devices-reset">恢复默认</button>
+      <button class="icon-btn primary" id="devices-save">保存</button>
     </div>
     <div class="note" id="devices-cloud-state" style="margin-top:4px"></div>
-    <label style="display:flex;align-items:center;gap:9px;margin-top:16px;font-size:13.5px;color:var(--text)" data-page-node-id="hhO9Pq8QS0mqltv6kBPuOQ">
-      <input type="checkbox" id="auto-refresh" style="width:auto;min-width:18px;height:18px;padding:0" data-page-node-id="Vi63dqGunNGDQnk4DGAXAP">
+    <label style="display:flex;align-items:center;gap:9px;margin-top:16px;font-size:13.5px;color:var(--text)">
+      <input type="checkbox" id="auto-refresh" style="width:auto;min-width:18px;height:18px;padding:0">
       <span>前台自动更新<small style="display:block;font-size:12px;color:var(--hint)">每小时更新一次汇总，卡片要手动刷</small></span>
     </label>
 
@@ -3823,20 +3840,20 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       </button>
     </div>
 
-    <div class="cloud-block" data-page-node-id="XqxpEXXGe7AZGm5ruJHw4x">
-      <b data-page-node-id="gt8Z03WYvmI7J2Rn44nJpI">跨网络自动同步</b>
-      <div class="note" id="cloud-state" style="margin-top:3px" data-page-node-id="Qekp0FyVGuCR65V1EZWyGb"></div>
-      <div class="row" id="cloud-actions" hidden data-page-node-id="9EmF00tT9hZS2exUupiF18">
-        <button class="icon-btn" id="cloud-now" data-page-node-id="DhGJMVySw2PBu7dIOpykkz">立即取回</button>
+    <div class="cloud-block">
+      <b>跨网络自动同步</b>
+      <div class="note" id="cloud-state" style="margin-top:3px"></div>
+      <div class="row" id="cloud-actions" hidden>
+        <button class="icon-btn" id="cloud-now">立即取回</button>
       </div>
-      <div class="note" id="cloud-note" data-page-node-id="zfBAnUgpQsFeaseHvCs7JN"></div>
-      <div class="note" style="margin-top:4px" data-page-node-id="ryWhblJkEmqAVIBZUd606M">
+      <div class="note" id="cloud-note"></div>
+      <div class="note" style="margin-top:4px">
         新凭证校验通过后自动上传，所有设备打开时自动取最新的一份。
       </div>
     </div>
 
-    <div class="note" id="settings-note" data-page-node-id="bl5sTq3o3leAih0qTE6ACV"></div>
-    <div class="note" style="border-top:1px solid var(--line);padding-top:12px;margin-top:14px" data-page-node-id="slxfGMqO7hduSOvDijuOQn">
+    <div class="note" id="settings-note"></div>
+    <div class="note" style="border-top:1px solid var(--line);padding-top:12px;margin-top:14px">
       凭证由云端保管，不下发到浏览器；查询经本站转发到平台。
     </div>
   </div>
@@ -3898,8 +3915,57 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
 <script src="map-data.js?v=191" defer fetchpriority="low"></script>
 <script>
 'use strict';
+/**
+ * 应用脚本分区索引（按出现顺序 [S01]~[S43]，与下方分节标题一一对应）
+ *
+ *   [S01] 充电记录（v3.08 建，v3.09 补日期 / 时长 / 趋势图，v3.10 手填电量 + 补登）
+ *   [S02] 一周回顾（数据来自 /api/stats，与上面那套「本地历史」无关）
+ *   [S03] 使用情况统计
+ *   [S04] 出错留证（v3.24）
+ *   [S05] 
+ *   [S06] 凭证
+ *   [S07] 设备清单
+ *   [S08] 收藏 / 筛选 / 排序
+ *   [S09] 
+ *   [S10] 取数
+ *   [S11] 全站总览：自动刷新只打这一个请求
+ *   [S12] 渲染
+ *   [S13] 地图（SVG viewBox 相机 + 原图底图）
+ *   [S14] 地图（按地址切换底图）
+ *   [S15] 真实地图（腾讯地图 + 校园语义层）
+ *   [S16] 
+ *   [S17] 高德地图（「高德地图」页签）
+ *   [S18] 地图上的「状态过期」提示（v2.88）
+ *   [S19] 地图里刷新「这块地址」（v2.89）
+ *   [S20] 
+ *   [S21] 刷新
+ *   [S22] 交互
+ *   [S23] 跨网络同步：云端只存密文，手机自动取
+ *   [S24] 凭证信箱（Cloudflare KV，替代已停用的原云服务）
+ *   [S25] 多设备共享查询结果
+ *   [S26] 同步开关
+ *   [S27] 收藏 / 筛选 / 排序交互
+ *   [S28] 校区胶囊（v2.72）
+ *   [S29] 设置访问密码
+ *   [S30] 诊断信息（v3.24）
+ *   [S31] 网络一段
+ *   [S32] 使用情况统计
+ *   [S33] 一周回顾（/api/stats）
+ *   [S34] 地图交互
+ *   [S35] v3.35：实时定位 + 导航到此处
+ *   [S36] v3.36：定位改走高德官方插件（修复手机端定位偏移）
+ *   [S37] 
+ *   [S38] 页脚 QQ 群号：唤起 QQ，失败给兜底
+ *   [S39] 分享本站（v3.03）
+ *   [S40] 自动刷新
+ *   [S41] 历史快照：每小时保底采集
+ *   [S42] 启动
+ *   [S43] 新版本提示（v3.24）
+ *
+ * 维护约定：新增分节按出现顺序续编号并同步本索引；保留历史版本标记与 🔴 事故档案。
+ */
 
-/* ---------------- 出错留证（v3.24） ----------------
+/* ---------------- [S04] 出错留证（v3.24） ----------------
  *
  * 为什么要有：这个页面一万五千行，跑在别人的手机浏览器里，而此前**一处 onerror 都没有**
  *（`window.onerror` / `unhandledrejection` / `sendBeacon` 全是 0 处，`console.error` 只有 1 处）。
@@ -4013,7 +4079,7 @@ const SLOT_FREE = 0;
 const PORTS_PER_DEVICE = 4;   // 住芒那批桩固定 4 个插座口（驴充充的不一样，见下）
 const THROTTLE_MS = 60000;
 
-/* ---------------- 第二个数据源：驴充充（2026-10-31 v2.63） ----------------
+/* -------------[S05] --- 第二个数据源：驴充充（2026-10-31 v2.63） ----------------
  *
  * 渭水校区住宅区那 8 台桩**不在住芒平台上**，是「驴充充」的机器，接口完全是另一套：
  *     POST https://appapi.lvcchong.com/portDetail?channelMessage=LVCC-WP-PH_15.0.1_Tencent-G9
@@ -4917,7 +4983,7 @@ const store = {
 
 class AuthError extends Error {}
 
-/* ---------------- 凭证 ---------------- */
+/* ---------------- [S06] 凭证 ---------------- */
 
 function hadToken() {
   try { return localStorage.getItem(KEY_TOKEN_HAD) === '1'; } catch (e) { return false; }
@@ -5031,7 +5097,7 @@ function fmtTime(date) {
   return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/* ---------------- 设备清单 ---------------- */
+/* ---------------- [S07] 设备清单 ---------------- */
 
 /** 把「本版本新增分区」的默认桩补进一份清单（幂等）。
  *
@@ -5157,7 +5223,7 @@ function getDevices() {
   return next;
 }
 
-/* ---------------- 收藏 / 筛选 / 排序 ---------------- */
+/* ---------------- [S08] 收藏 / 筛选 / 排序 ---------------- */
 
 function getFavs() {
   const fav = store.get(KEY_FAV, []);
@@ -5177,7 +5243,7 @@ function isFav(deviceId) {
   return getFavs().includes(String(deviceId).toUpperCase());
 }
 
-/* ---------- 校区（2026-11-02 v2.72） ----------
+/* -------[S09] --- 校区（2026-11-02 v2.72） ----------
  *
  * 首页地址胶囊行最左边那颗「全部」换成了**校区下拉**（产品方要求）：
  * 一层选校区、一层选地址。判定完全靠 `location` 的前缀 ——
@@ -5399,7 +5465,7 @@ function parseDevices(text) {
   return out;
 }
 
-/* ---------------- 取数 ---------------- */
+/* ---------------- [S10] 取数 ---------------- */
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -5727,7 +5793,7 @@ async function pileProxyBatch(items, onChunk, shouldStop, opts = {}) {
   return gotAny ? out : null;
 }
 
-/* ---------------- 全站总览：自动刷新只打这一个请求 ----------------
+/* ---------------- [S11] 全站总览：自动刷新只打这一个请求 ----------------
  *
  * 2026-10-23 线上 P0 之后想明白的一件事：
  * 「每台桩一个请求」这件事本身就不该高频做 —— 电动车一充就是几个小时，
@@ -5957,7 +6023,7 @@ async function loadDevice(device, { force = false } = {}) {
   }
 }
 
-/* ---------------- 渲染 ---------------- */
+/* ---------------- [S12] 渲染 ---------------- */
 
 let lastError = null;
 
@@ -6891,9 +6957,9 @@ function paintSnapStale(newestAt) {
   card.classList.toggle('stale', old);
 }
 
-/* ---------------- 地图（SVG viewBox 相机 + 原图底图） ---------------- */
+/* ---------------- [S13] 地图（SVG viewBox 相机 + 原图底图） ---------------- */
 
-/* ---------------- 地图（按地址切换底图） ---------------- */
+/* ---------------- [S14] 地图（按地址切换底图） ---------------- */
 
 // 各地址的底图配置：图片路径 + 原图尺寸 + 桩点布局方式
 //   layout='arc'  沿用原来的「按编号 1~36 落椭圆弧」布局（朝晖体育场南主地图）
@@ -7895,7 +7961,7 @@ function renderMapMarkers() {
   $('map-sub').textContent = `${shown} 个点位 · ${locFree} 个有空位`;
 }
 
-/* ---------------- 真实地图（腾讯地图 + 校园语义层） ----------------
+/* ---------------- [S15] 真实地图（腾讯地图 + 校园语义层） ----------------
  * 底图由腾讯地图引擎出，需要腾讯位置服务 key；没 key 会回退静态图。
  * v1.64 先不启用（只上「北门」「朝晖体育场南」两张静态图）。
  * 注意：当前实际在用的是高德（map-amap.js），腾讯这套只是留着备用。
@@ -8006,7 +8072,7 @@ function normKey(s) {
   return v;
 }
 
-/* ---------------- 「只进列表、不上地图」的分区（2026-10-31 v2.63） ----------------
+/* -------------[S16] --- 「只进列表、不上地图」的分区（2026-10-31 v2.63） ----------------
  *
  * **目前是空的**（v2.64 起），但这个阀门保留 —— 它解决的是一个会**静默丢桩**的坑：
  * 校区地图是 `map-amap.js` 画的，还加了 `limitBounds`，镜头根本拖不到校外。
@@ -8150,7 +8216,7 @@ function tmapApplyView(mapId, focusDeviceId) {
   $('map-sub').textContent = `${inView.length} 个点位 · ${freeN} 个有空位`;
 }
 
-/* ---------------- 高德地图（「高德地图」页签） ----------------
+/* ---------------- [S17] 高德地图（「高德地图」页签） ----------------
  * map-amap.js 提供 CHD_AMAP，limitBounds 限制相机留在校区内。
  * Key 不写死在代码里：由 map-key.local.js 提供 window.CHD_AMAP_KEY / _SCODE，
  * 该文件不进仓库（.gitignore），自部署时从 map-key.example.js 复制并填自己的。
@@ -8429,7 +8495,7 @@ function amapApplyView(view, opts) {
   maybeWarnMapStale();
 }
 
-/* ---------- 地图上的「状态过期」提示（v2.88） ----------
+/* ---------- [S18] 地图上的「状态过期」提示（v2.88） ----------
  * 地图显示的是「几分钟前的空闲数」，而平台占位随时在变。超过 5 分钟没更新过，
  * 这张图讲的只是历史 —— 给一句提示，比让用户照着旧数据跑过去强。
  *
@@ -8465,7 +8531,7 @@ function maybeWarnMapStale() {
   showToast('当前状态未更新，请手动刷新', 3600);
 }
 
-/* ---------- 地图里刷新「这块地址」（v2.89） ----------
+/* ---------- [S19] 地图里刷新「这块地址」（v2.89） ----------
  *
  * 与首页那颗「刷新」的关系：**同一套取数链路（`pileProxyBatch`）、同一个缓存**，
  * 区别只在本轮查谁 —— 首页按 `getFilter()`（地址下拉），这里按当前地图视图。
@@ -8748,7 +8814,7 @@ function switchStaticMap(staticId) {
   if (tip) tip.hidden = true;
 }
 
-/* ---------- 校区胶囊（2026-10-30 v2.45） ----------
+/* -------[S20] --- 校区胶囊（2026-10-30 v2.45） ----------
  * 眉题右边那颗小胶囊，点开是校区下拉；下面那排才是当前校区的地址。
  * 目前 CAMPUSES 只有渭水一项 —— 但它照样能点开（下拉里就一条、打着勾），
  * 因为「点了没反应」比「只有一项」更像 bug。 */
@@ -9118,7 +9184,7 @@ function bindMapGestures() {
   });
 }
 
-/* ---------------- 刷新 ---------------- */
+/* ---------------- [S21] 刷新 ---------------- */
 
 let busyFlag = false;
 /* 查询进行中用户又点了「刷新」→ 记一笔，这一轮收尾时**只补查失败的那几台**。
@@ -9699,7 +9765,7 @@ async function refresh({ force = false, retried = false, only = null, autoRetry 
   }
 }
 
-/* ---------------- 交互 ---------------- */
+/* ---------------- [S22] 交互 ---------------- */
 
 function openTokenDialog(message) {
   $('token-input').value = '';
@@ -9751,7 +9817,7 @@ function applyToken(raw) {
   return { ok: true, token: checked.token };
 }
 
-/* ---------------- 跨网络同步：云端只存密文，手机自动取 ---------------- */
+/* ---------------- [S23] 跨网络同步：云端只存密文，手机自动取 ---------------- */
 
 /**
  * 电脑端拿到新凭证后，用 config.json 里的 sync_key 加密写进云端那一行；
@@ -9928,7 +9994,7 @@ async function cloudAutoSync({ force = false } = {}) {
   }
 }
 
-/* ---------------- 凭证信箱（Cloudflare KV，替代已停用的原云服务） ----------------
+/* ---------------- [S24] 凭证信箱（Cloudflare KV，替代已停用的原云服务） ----------------
  *
  * 背景：2026-10-21 起原云端（WorkBuddy 云）到期/资源隔离，`cloudSupport()` 恒 false，
  * 「7 天更新一次凭证、别人自动拿到」这条链断了。改造方案不依赖任何云数据库：
@@ -10276,7 +10342,7 @@ async function remoteAutoSync({ force = false } = {}) {
   }
 }
 
-/* ---------------- 多设备共享查询结果 ---------------- */
+/* ---------------- [S25] 多设备共享查询结果 ---------------- */
 
 const SHARE_TABLE = 'pile_state';
 const SHARE_FRESH_MS = 60000;   // 共享结果有效期：60 秒
@@ -11872,7 +11938,7 @@ $('token-save').addEventListener('click', async () => {
   }
 });
 
-/* ---------------- 同步开关 ---------------- */
+/* ---------------- [S26] 同步开关 ---------------- */
 
 function cloudNote(text, good) {
   const note = $('cloud-note');
@@ -11908,7 +11974,7 @@ $('cloud-now').addEventListener('click', async () => {
   }
 });
 
-/* ---------------- 收藏 / 筛选 / 排序交互 ---------------- */
+/* ---------------- [S27] 收藏 / 筛选 / 排序交互 ---------------- */
 
 // 收藏按钮：卡片动态渲染，用事件委托
 $('cards').addEventListener('click', (event) => {
@@ -12103,7 +12169,7 @@ function bindToolbar() {
     refresh();
   });
 
-  /* ---- 校区胶囊（v2.72） ----
+  /* ---- [S28] 校区胶囊（v2.72） ----
    * 它和地址胶囊**是两层**：这一颗换校区，右边那排换地址。
    * 🔴 打开菜单那一拍必须 `stopPropagation()` —— 下面那个「点空白处收起」的监听挂在
    *    document 上，不拦住的话「点开」这个动作会顺着一路冒泡到 document，当场又被收起，
@@ -12207,7 +12273,7 @@ function bindAutoToggle() {
   });
 }
 
-/* ---------------- 设置访问密码 ---------------- */
+/* ---------------- [S29] 设置访问密码 ---------------- */
 
 // 管理员密码的 SHA-256 哈希（不存明文）
 const SETTINGS_PASSWORD_HASH = 'a5a7815a7e253e165ce1ebfbc1c7fe93845121fceb8092cbcc076dad8841cb6c';
@@ -12639,7 +12705,7 @@ function changelogVersion() {
   return m ? m[0] : CHANGELOG[0].v;
 }
 
-/* ---------------- 诊断信息（v3.24） ----------------
+/* ---------------- [S30] 诊断信息（v3.24） ----------------
  * 把「出问题时你会想知道的那些」拼成一段可直接粘贴的纯文本：
  * 版本、时间、UA、视口、离线缓存/凭证状态、最近错误（含文件与行号）。
  * 🔴 不放任何凭证、密码、车牌、充电记录 —— 这些都属于用户隐私，
@@ -12722,7 +12788,7 @@ function diagText() {
       + (navigator.serviceWorker && navigator.serviceWorker.controller ? ' · 有离线壳' : ' · 无离线壳'));
   } catch (e) {}
 
-  /* ---- 网络一段 ----
+  /* ---- [S31] 网络一段 ----
    * 2026-11-21：为「为什么这个网络慢」准备的口径。
    * 一个总时长分不出原因 —— 慢在建连（换节点能救）和慢在带宽（只能减字节）
    * 是两种完全不同的结论，所以把五段拆开报：
@@ -16788,7 +16854,7 @@ $('password-cancel').addEventListener('click', () => {
 });
 onEnterCommit($('password-input'), () => $('password-ok').click());
 
-/* ---------------- 使用情况统计 ---------------- */
+/* ---------------- [S32] 使用情况统计 ---------------- */
 /* 2026-10-25 第六轮：入口按钮 `#usage-open` 已下掉（弹窗与渲染函数保留，随时能挂回来）。
    这里必须判空 —— `$('usage-open')` 现在是 null，直接 .addEventListener 会抛 TypeError，
    而这段在 boot() 里，抛了它后面的初始化全部不执行（表现为刷新按钮全哑）。 */
@@ -16827,7 +16893,7 @@ $('usage-day').addEventListener('click', (event) => {
   renderUsageLocation(usageCache, usageLoc, day);
 });
 
-/* ---------------- 一周回顾（/api/stats） ----------------
+/* ---------------- [S33] 一周回顾（/api/stats） ----------------
  * 一个事件委托搞定全部交互：筛选 chip、柱状图柱子、热力图格子/日期标签。
  * 都走「改状态 → renderReview() 整块重画」，不做局部 diff —— 这点数据量重画不起眼，
  * 但能保证「筛选条件」和「画面」永远一致（局部更新最容易漏掉某一个联动）。
@@ -16903,7 +16969,7 @@ $('usage-day').addEventListener('click', (event) => {
   }
 }
 
-/* ---------------- 地图交互 ---------------- */
+/* ---------------- [S34] 地图交互 ---------------- */
 
 /* v3.39：地图的入口在底部 tab（见 initTabs），头部那颗按钮与地图页的 X 都已下线 ——
    底栏的「设备」就是返回，不需要再留一个关闭键。 */
@@ -16975,7 +17041,7 @@ $('map-back').addEventListener('click', () => {
 /* v2.89：地址视图的刷新键 —— 只查当前这块地址（见 refreshMapView）。 */
 $('map-refresh').addEventListener('click', () => { refreshMapView(); });
 
-/* ================= v3.35：实时定位 + 导航到此处 =================
+/* ================= [S35] v3.35：实时定位 + 导航到此处 =================
  * 两件事都在地图弹窗的标题行操作：
  *   · 「回到我」——浏览器 geolocation 定位，在图上画蓝点+精度圈，一键把镜头拉回自己；
  *   · 「导航到此处」——按当前地址/校区拿 GCJ-02 真坐标，跳高德 uri.amap.com 导航。
@@ -16988,7 +17054,7 @@ let geoPlugin = null;          // AMap.Geolocation 实例（高德官方定位�
 let locWatchId = null;         // watchPosition 句柄
 let locDrawn = null;           // 上次画到图上的位置（节流用）
 
-/* ================= v3.36：定位改走高德官方插件（修复手机端定位偏移）=================
+/* ================= [S36] v3.36：定位改走高德官方插件（修复手机端定位偏移）=================
  * 🔴 2026-11-22 事故复盘：v3.35 用原生 navigator.geolocation + 手写 wgs84ToGcj02。
  *    标准规定 geolocation 返回 WGS84，IK 上没错；但**安卓微信 / 国产浏览器 / 部分 App 内 WebView**
  *    底层走的是腾讯/高德定位 SDK，直接返回 GCJ-02（甚至 BD-09）。再套一次 WGS84→GCJ02
@@ -17159,7 +17225,7 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
    现在整体并进「设置 › 关于」（#dlg-about），原来的 bindThanks 绑定和
    #thanks-dialog 一起删掉了 —— 别再照着旧代码把副标题那颗链接加回来。 */
 
-/* ---------------- 「使用说明」弹窗（2026-10-25） ---------------- */
+/* -------------[S37] --- 「使用说明」弹窗（2026-10-25） ---------------- */
 
 (function bindHelp() {
   const trigger = $('help-open');
@@ -17193,7 +17259,7 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
   });
 })();
 
-/* ---------------- 页脚 QQ 群号：唤起 QQ，失败给兜底 ---------------- */
+/* ---------------- [S38] 页脚 QQ 群号：唤起 QQ，失败给兜底 ---------------- */
 
 (function bindQQGroupLink() {
   const QQ_GROUP = '1128669064';
@@ -17259,7 +17325,7 @@ document.querySelectorAll('[data-close]').forEach((btn) => {
   });
 })();
 
-/* ---------------- 分享本站（v3.03） ----------------
+/* ---------------- [S39] 分享本站（v3.03） ----------------
    「设置 › 分享本站」弹窗：二维码 + 复制链接 / 系统分享。
    两条注意：
    1. 分享地址**固定写主域**，别用 location.href —— 页面可能开在快照站（workbuddy.host）
@@ -17307,7 +17373,7 @@ const SHARE_URL = 'https://chd-charge.pages.dev/';
   });
 })();
 
-/* ---------------- 自动刷新 ---------------- */
+/* ---------------- [S40] 自动刷新 ---------------- */
 
 let autoTimer = null;
 /* 平台风控静默期截止时间（见 AUTO_COOLDOWN_MS） */
@@ -17343,7 +17409,7 @@ function applyAutoRefresh() {
   autoTimer = setTimeout(tick, nextDelay());
 }
 
-/* ---------------- 历史快照：每小时保底采集 ----------------
+/* ---------------- [S41] 历史快照：每小时保底采集 ----------------
  *
  * ⚠️ 2026-10-20 重写。原实现有三个问题，导致「使用情况」图表长期只有一个点
  *（产品方实测：只有 14 点一条 98% 的记录）：
@@ -17544,7 +17610,7 @@ document.addEventListener('visibilitychange', async () => {
   else paintCred();
 });
 
-/* ---------------- 启动 ---------------- */
+/* ---------------- [S42] 启动 ---------------- */
 
 /**
  * 处理地址栏里带来的东西：
@@ -17736,7 +17802,7 @@ boot();
    放这儿（boot 之后一行）能保证首帧就有结论，不会先亮一下再灭。 */
 syncChangelogDot();
 
-/* ---------------- 新版本提示（v3.24） ----------------
+/* ---------------- [S43] 新版本提示（v3.24） ----------------
  *
  * 离线壳（sw.js）用的是 skipWaiting + clients.claim：新壳装好**立刻接管**，
  * 可**当前页面里的 HTML 早在内存里了**，不会跟着换。于是修好的 bug、改过的逻辑，

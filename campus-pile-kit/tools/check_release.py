@@ -441,6 +441,16 @@ def main():
     c.check("pathname.indexOf('/api/') === 0" in sw,
             "sw.js 排除 /api/*（新端点不进离线缓存）")
 
+    # 🔴 2026-12-29：SNAP_CACHE 不带版本号、换壳不清，第③步若 `.catch(() => hit)`
+    # 会在隔几天回来、首次打开网络抖动时回放陈年快照，首屏显示「更新于 100 小时前」。
+    snap_fn = sw[sw.find("function serveSnapRequest"):sw.find("function serveSnapRequest") + 3500]
+    c.check("SNAP_MAX_MS" in snap_fn
+            and "fetchAndStore().catch(() => hit)" not in snap_fn
+            and "oldestAge > SNAP_MAX_MS / 1000" in snap_fn
+            and "now - Number(rec.at) > SNAP_STALE_MS" in code_only(ix)
+            and "atMs < Number(prev.at) - SNAP_STALE_MS" in code_only(ix),
+            "过期快照不回放也不落桶，首屏只铺 30 分钟内的缓存且防倒退")
+
     # ---------- 6. 站点目录保洁 ----------
     c.check(not (SITE / "versions").exists(),
             "站点目录内没有 versions/（历史快照不应公开托管）")

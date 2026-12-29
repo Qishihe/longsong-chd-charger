@@ -10,6 +10,7 @@
    只改 install 里的逻辑、不动这个名字，**已装用户的旧壳不会重来一遍** ✗
    v88 → v89（2026-10-22：SHELL 补 map-data.js + addAll 改逐条 add）
    v90 → v91（2026-10-22：fetch 里排除 /api/**，否则凭证信箱会被缓存钉死）
+   v306 → v307（2026-12-29 v3.52：修首次打开回放几天前快照，仅换壳）
    v305 → v306（2026-12-29 v3.52：多条公告并存依次弹出，仅换壳）
    v304 → v305（2026-12-29 v3.52：公告关闭按钮黑色焦点圈修复，仅换壳）
    v303 → v304（2026-12-29 v3.52：更新公告按每十个合并归档，仅换壳）
@@ -448,7 +449,7 @@
 /* v289 → v290（2026-11-29 v3.46 勘误）：9号楼 J-10/11/12 三台原先写成同一坐标，
    地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
    页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
-const CACHE = 'campus-pile-v306';
+const CACHE = 'campus-pile-v307';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，
@@ -465,7 +466,8 @@ const SDK_CACHE = 'campus-pile-amapsdk';
  *
  *      ① ≤ 60 秒   → 纯回放，连网络都不发（0 ms）        ← 切 tab 回来、返回上一页
  *      ② ≤ 5 分钟  → stale-while-revalidate（先给旧的，后台换新）
- *      ③ > 5 分钟  → 网络优先，压根不用缓存（等价于没有这层缓存）
+ *      ③ > 5 分钟  → 网络优先，压根不用缓存（等价于没有这层缓存；
+ *                     🔴 连网络失败也不回退旧桶，见 serveSnapRequest 第③步）
  *
  *    为什么 5 分钟是这个上限：上游快照本身就是「20 区轮流刷、约 5 分钟一轮」，
  *    比它还旧的缓存没有任何信息价值，拿它去糊用户才是真的骗人。
@@ -474,6 +476,10 @@ const SDK_CACHE = 'campus-pile-amapsdk';
  *
  * 🔴 桶名**不带版本号**（与 SDK_CACHE 同理）：换壳时不清空，否则每次发版后
  *    第一个访客都得白等一次网络。陈旧由上面的三级窗口兜，不靠清桶。
+ * 🔴 v3.52（2026-12-29）修：桶永不清空 + 第③步原本 `.catch(() => hit)` 回退，
+ *    导致用户隔几天回来、首次打开恰逢网络抖动时，SW 把几天前的快照回放给
+ *    paintSnapFirst()，前端当成"新鲜快照"写进 cpk.cache，首屏显示
+ *    「12-25 11:05 · 更新于 100 小时前」。第③步改为绝不回退过期桶。
  * 🔴 activate 的清桶白名单必须同时放行它 —— 漏了就等于每次换壳清空一次。 */
 const SNAP_CACHE = 'campus-pile-snap';
 const SNAP_FRESH_MS = 60 * 1000;        // ① 纯回放窗口
@@ -618,6 +624,10 @@ function serveSnapRequest(event, request, url) {
       if (!resp || !resp.ok) return resp;
       resp.clone().json().then((d) => {
         if (!d || d.ok !== true || d.error || !Array.isArray(d.areas)) return null;
+        /* 🔴 快照自身比 5 分钟窗口还旧也不进桶（上游停刷 / 降级残留），
+           别让一个陈年快照靠"刚存下来"的时间戳洗白成新鲜数据。 */
+        const oldestAge = d.summary && Number(d.summary.oldest_age);
+        if (Number.isFinite(oldestAge) && oldestAge > SNAP_MAX_MS / 1000) return null;
         return cache.put(key, new Response(JSON.stringify(d), {
           status: 200,
           statusText: 'OK',
@@ -651,9 +661,13 @@ function serveSnapRequest(event, request, url) {
       return hit;
     }
 
-    /* ③ 超过 5 分钟：比上游本身还旧，没有价值 —— 走网络；
-       网络失败才退回这份旧的（有总比骨架屏强，且页面会显示它的时间） */
-    return fetchAndStore().catch(() => hit);
+    /* ③ 超过 5 分钟：比上游本身还旧，没有价值 —— 走网络。
+       🔴 绝不 `.catch(() => hit)`：SNAP_CACHE 不带版本号、换壳不清，
+       隔几天回来时桶里那份陈年快照会在首次打开的网络抖动中复活，
+       被 paintSnapFirst() 当成"新快照"写进 cpk.cache，首屏直接显示
+       「12-25 11:05 / 更新于 100 小时前」。网络失败就让前端回退本地缓存 /
+       实时查询，宁可显示「正在查询…」也不拿几天前的数据糊人。 */
+    return fetchAndStore();
   })());
   return true;
 }

@@ -6977,6 +6977,21 @@ function seedFirstPaint() {
     const devices = getDevices();
     if (!devices.length) return;
     const cache = readCache();
+    /* 🔴 v3.52（2026-12-29）：首帧只铺 30 分钟内的本机缓存。
+       以前无条件全量铺，隔几天再打开时第一眼就是「12-25 11:05 / 更新于 100 小时前」，
+       哪怕半秒后快照就到，也已经用陈年数据骗了第一眼。
+       ⚠️ render() 内部还会 readCache() 兜底，光过滤 results 没用，得直接删过期条目；
+       只删有时间戳且超 30 分钟的，不动 at=0 / 错误记录，避免影响「正在查询」态。 */
+    const now = Date.now();
+    let dropped = 0;
+    for (const id of Object.keys(cache)) {
+      const rec = cache[id];
+      if (rec && Number(rec.at) > 0 && now - Number(rec.at) > SNAP_STALE_MS) {
+        delete cache[id];
+        dropped += 1;
+      }
+    }
+    if (dropped) store.set(KEY_CACHE, cache);
     const results = devices.map((d) => cache[d.id] || { at: 0, ports: [], error: '尚未查询' });
     render(devices, results);
   } catch (e) {
@@ -7026,6 +7041,9 @@ async function paintSnapFirst() {
         const ports = Array.prototype.map.call(p, (ch, k) => ({ num: k + 1, state: ch === '0' ? 0 : 1 }));
         if (!isValidPorts(ports)) continue;
         const atMs = (Number(dev.t) || areaAt) * 1000;
+        /* 防倒退：不拿更旧的快照覆盖本机已有的新鲜记录（缓存回放 / 上游降级时兜底） */
+        const prev = cache[id];
+        if (prev && Number(prev.at) > 0 && atMs < Number(prev.at) - SNAP_STALE_MS) continue;
         if (atMs > newestAt) newestAt = atMs;
         const age = Math.max(0, now - atMs);
         if (age > oldestAgeMs) oldestAgeMs = age;

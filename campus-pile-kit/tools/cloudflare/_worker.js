@@ -1311,7 +1311,8 @@ async function queryStatsRead(request, url, env) {
     const areaMap = new Map();
     const campusMap = new Map();
     const srcMap = { web: 0, mychu: 0 };
-    const mychuStat = { refresh: 0, cnt: 0 };
+    /* snap:0 为旧版 HTML 兼容字段（v312 及更早的表格有「首屏」列），新版不读。 */
+    const mychuStat = { snap: 0, refresh: 0, cnt: 0 };
     let total = 0;
     for (const r of rows) {
       /* v3.53.2：只统计主动刷新；历史表里残留的 snap 行一并忽略。 */
@@ -1333,13 +1334,13 @@ async function queryStatsRead(request, url, env) {
       const name = meta ? meta.name : (r.area === '全部' ? '全部' : r.area + '全校区');
       const a = areaMap.get(r.area) || {
         area: r.area, campus: r.campus, campusName: r.campus,
-        name, cnt: 0, refresh: 0,
+        name, cnt: 0, snap: 0, refresh: 0,
       };
       a.cnt += cnt;
       a.refresh += cnt;
       areaMap.set(r.area, a);
       const c = campusMap.get(r.campus) || {
-        campus: r.campus, name: r.campus, cnt: 0, refresh: 0,
+        campus: r.campus, name: r.campus, cnt: 0, snap: 0, refresh: 0,
       };
       c.cnt += cnt;
       c.refresh += cnt;

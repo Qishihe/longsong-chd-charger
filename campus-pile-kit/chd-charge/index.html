@@ -46,6 +46,8 @@ window.__noticePrefetch = fetch('/api/notice').then(function(r){ return r.ok ? r
    与 HTML 剩余部分并行下载；主脚本末尾读出并与页脚 #app-ver 比对，
    版本不一致就带 ?__up=1 自动重载，不等 SW update、不等用户点刷新。 */
 window.__verPrefetch = fetch('/version.json', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
+/* 当前页面所属的 SW 缓存壳；与 sw.js CACHE 同步，让「只换壳不升版」也能被探测到。 */
+window.__shell = 'campus-pile-v314';
 </script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1">
@@ -16627,7 +16629,7 @@ SET_ENTRIES.forEach((e) => {
     if (!rows || !rows.length) return '<div class="qstat-empty">' + emptyMsg + '</div>';
     return '<table class="qstat-tb"><thead><tr>'
       + cols.map((c) => '<th>' + escapeHtml(c.t) + '</th>').join('') + '</tr></thead><tbody>'
-      + rows.map((r) => '<tr>' + cols.map((c) => '<td>' + escapeHtml(r[c.k]) + '</td>').join('') + '</tr>').join('')
+      + rows.map((r) => '<tr>' + cols.map((c) => '<td>' + escapeHtml(r[c.k] == null ? '' : r[c.k]) + '</td>').join('') + '</tr>').join('')
       + '</tbody></table>';
   }
   function qRender(d) {
@@ -18380,15 +18382,15 @@ let verBumping = false;
 function verAutoBump(force) {
   if (verBumping) return;
   const m = (($('app-ver') || {}).textContent || '').match(/v(\d+(?:\.\d+)+)/);
-  if (!m) return;
+  const own = (window.__shell || '') + '@' + (m ? m[1] : '');
   const p = force
     ? fetch('/version.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null)
     : Promise.resolve(window.__verPrefetch);
   window.__verPrefetch = null;
   Promise.resolve(p).then((v) => {
-    if (!v || !v.v || v.v === m[1]) return;
-    const target = String(v.v);
-    if (verBumpSeen(target)) return;
+    if (!v || !v.shell) return;
+    const target = String(v.shell) + '@' + String(v.v || '');
+    if (target === own || verBumpSeen(target)) return;
     verBumping = true;
     verBumpMark(target);
     const u = new URL(location.href);

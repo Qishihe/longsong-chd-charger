@@ -602,6 +602,11 @@ def main():
             and 'id="qstat-mychu"' in ix
             and "d.mychuStat" in ix_code,
             "my_chu 经 Dart UA 服务端识别并按分钟去重，后台不分区单列展示")
+    c.check("window.__shell = '" + re.search(r"const CACHE = '(campus-pile-v\d+)'", sw).group(1) + "'" in ix
+            and "v.shell" in ix_code and "target === own" in ix_code
+            and "escapeHtml(r[c.k] == null ? '' : r[c.k])" in ix_code
+            and "snap: 0" in worker,
+            "自动换新比对 shell（只换壳也生效），统计响应兼容旧版首屏列且表格空值不漏 undefined")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

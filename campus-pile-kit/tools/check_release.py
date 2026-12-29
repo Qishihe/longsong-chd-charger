@@ -570,6 +570,25 @@ def main():
             and "notice_history" in read("API.md", KIT / "docs"),
             "docs/API.md 已记录 /api/notice 契约与历史公告")
 
+    # ---------- 6d. 查询数据统计链路（v3.53） ----------
+    c.check("path === '/api/query-log'" in worker
+            and "path === '/api/admin/query-stats'" in worker
+            and "CREATE TABLE IF NOT EXISTS qstat_day" in worker
+            and "noticeAdminOk(request, env)" in worker
+            and "qstatDay(Date.now())" in worker,
+            "Worker 注册查询埋点与管理员按天统计接口，复用 PLATE_DB 与写口令，按北京自然日落库")
+    c.check("qstatLog('snap')" in ix_code and "qstatLog('refresh')" in ix_code
+            and "!autoRetry && !retried" in ix_code,
+            "首屏快照与用户主动刷新各记一次查询动作，自动补查不重复计数")
+    c.check('id="set-qstat-btn"' in ix and 'id="dlg-qstat"' in ix
+            and 'id="qstat-gate"' in ix and 'id="qstat-campus"' in ix
+            and 'id="qstat-areas"' in ix and "$('set-qstat-btn')" in ix_code
+            and "set-qstat-btn" in ix_code[ix_code.find("plateSyncAdminRow"):],
+            "管理员后台工具区含「查询数据统计」，写口令闸门 + 校区/位置两级表格")
+    c.check("/api/query-log" in read("API.md", KIT / "docs")
+            and "/api/admin/query-stats" in read("API.md", KIT / "docs"),
+            "docs/API.md 已记录查询统计契约")
+
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。
     # 2026-10-20 起改用自建服务器发 gzip（首屏 287KB -> 88KB）。

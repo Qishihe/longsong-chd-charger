@@ -9,7 +9,7 @@
     主体      设备 / 地图 / 设置三页签 DOM 与功能弹窗
     内联脚本  按 [S01]~[S43] 分节（见脚本开头分区索引）
   依赖加载顺序：
-    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=193 (defer) -> 内联脚本
+    sdk/workbuddy-cloud.global.js (defer) -> map-data.js?v=194 (defer) -> 内联脚本
   维护约定：
     - 全文件 CRLF，改完核 bareLF=0；发布守门见 tools/check_release.py。
     - 升版需同步 #app-ver、所有 ?v= 与 sw.js 的 CACHE；改完本文件单独再换一次 CACHE。
@@ -1357,6 +1357,14 @@ window.__verPrefetch = fetch('/version.json', { cache: 'no-store' }).then(functi
     border-radius:7px; font:inherit; font-size:11.5px; padding:4px 10px; cursor:pointer}
   .nh-btn.primary{background:var(--free-soft); border-color:var(--free-line); color:var(--free-deep)}
   .nh-off{font-size:11px; color:var(--hint)}
+  /* v3.53 查询数据统计表：数字右对齐，长表内部滚动，不动弹窗高度 */
+  .qstat-wrap{max-height:240px; overflow-y:auto; border:1px solid var(--line); border-radius:9px}
+  .qstat-tb{width:100%; border-collapse:collapse; font-size:12.5px}
+  .qstat-tb th,.qstat-tb td{padding:7px 9px; border-bottom:1px solid var(--line); text-align:right; white-space:nowrap}
+  .qstat-tb th:first-child,.qstat-tb td:first-child{text-align:left}
+  .qstat-tb th{color:var(--hint); font-weight:600; position:sticky; top:0; background:var(--card)}
+  .qstat-tb td:last-child{font-weight:700; color:var(--text)}
+  .qstat-empty{padding:14px; text-align:center; color:var(--hint); font-size:12.5px}
   /* v3.20 违规车牌登记：两个弹窗共用这一组样式，类名一律 plate- 前缀。
      浅底淡档的字用 --free-deep，别配 --on-accent（默认皮肤它是纯白）。 */
   .plate-box{border:1px solid var(--line); border-radius:12px; padding:12px; margin-top:10px; background:var(--card)}
@@ -2422,7 +2430,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       <div class="foot-line">QQ 群 <a href="mqqapi://card/show_pslcard?src_type=internal&amp;version=1&amp;uin=1128669064&amp;card_type=group&amp;source=sharecard" class="foot-link" id="qq-group-link" data-qq-open>1128669064</a></div>
     </div>
     <p class="foot-note">只读查询，不涉及账号与支付。数据来自充电平台，以现场为准。</p>
-    <div id="app-ver" class="foot-ver">版本 v3.52</div>
+    <div id="app-ver" class="foot-ver">版本 v3.53</div>
   </footer>
 </div>
 
@@ -2901,6 +2909,37 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       </div>
       <div class="plate-note" id="plate-rank-note"></div>
       <div class="plate-rank-list" id="plate-rank-list"></div>
+    </div>
+  </div>
+</dialog>
+
+<!-- 查询数据统计（v3.53）：管理员后台 › 工具，按天看各校区/位置查询次数。
+     写口令单次验、不落盘，与违规排行榜共用 ADMIN_TOKEN。 -->
+<dialog id="dlg-qstat" class="sub-dlg" aria-label="查询数据统计">
+  <div class="dlg-body">
+    <div class="dlg-head">
+      <h2>查询数据统计</h2>
+      <button class="x-btn" data-close aria-label="关闭" title="关闭"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.8 4.8l6.4 6.4M11.2 4.8l-6.4 6.4" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button>
+    </div>
+    <div id="qstat-gate">
+      <p class="note" style="margin-top:0">查看统计需要写口令。口令只在本弹窗内用一次，关闭即清空，不会保存。</p>
+      <div class="plate-fld">
+        <input type="password" id="qstat-token" placeholder="写口令" autocomplete="off" autofocus>
+        <button class="icon-btn primary" id="qstat-enter" type="button" style="flex:0 0 auto; padding:0 18px">查看</button>
+      </div>
+      <div class="plate-result" id="qstat-gate-err" hidden></div>
+    </div>
+    <div id="qstat-main" hidden>
+      <div class="plate-fld" style="margin-top:10px">
+        <select id="qstat-day" aria-label="选择日期"></select>
+      </div>
+      <p class="note" id="qstat-summary" style="margin-top:8px"></p>
+      <p class="note" id="qstat-note"></p>
+      <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">按校区</p>
+      <div class="qstat-wrap" id="qstat-campus"></div>
+      <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">按位置</p>
+      <div class="qstat-wrap" id="qstat-areas"></div>
+      <p class="note" id="qstat-trend" style="margin-top:12px"></p>
     </div>
   </div>
 </dialog>
@@ -3929,6 +3968,12 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
         <span class="set-txt">发布弹窗公告</span>
         <span class="set-caret" aria-hidden="true"></span>
       </button>
+      <!-- 查询数据统计（v3.53）：管理员后台 › 工具，写口令在子弹窗里单独验 -->
+      <button class="set-row" type="button" id="set-qstat-btn" hidden>
+        <span class="set-ico" aria-hidden="true"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 13.4h11.6M4.4 13.4V8.2M7.4 13.4V4.6M10.4 13.4V6.8M13.2 13.4V9.6"/><circle cx="7.4" cy="3.4" r="1"/></svg></span>
+        <span class="set-txt">查询数据统计</span>
+        <span class="set-caret" aria-hidden="true"></span>
+      </button>
     </div>
 
     <div class="cloud-block">
@@ -4021,7 +4066,7 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
      跨境往返就要 1 秒左右 —— 不带 defer 会**阻塞 HTML 解析**，首屏白屏多等一秒。
      安全前提（已核对）：页面只在函数里读 `window.CHD_MAP`（mapAreaOf / buildScope /
      ensureAMap），没有任何顶层同步读；defer 在 DOMContentLoaded 之前执行完，赶得上 boot()。 -->
-<script src="map-data.js?v=193" defer fetchpriority="low"></script>
+<script src="map-data.js?v=194" defer fetchpriority="low"></script>
 <script>
 'use strict';
 /**
@@ -7005,6 +7050,20 @@ function seedFirstPaint() {
   }
 }
 
+/* v3.53 查询热度埋点：首屏快照送达 / 用户主动刷新各记一次「查询动作」，
+ * 只带当前位置中文全名（服务端 QSTAT_AREAS 白名单校验），失败静默，绝不阻断查桩。 */
+function qstatLog(kind) {
+  try {
+    const loc = normKey(getFilter()) || CAMPUS_PREFIX[getCampus()] || '全部';
+    fetch('/api/query-log', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ loc, kind }),
+      keepalive: true,
+    }).catch(() => {});
+  } catch (e) {}
+}
+
 /**
  * v3.42 首屏快照：一次 GET /api/snap?area=all，把 14 区 253 台状态铺出来。
  * 快照结构：areas[].snapshot.devices[id] = { p:'0101…'(每端口状态), f, n, t(秒) }
@@ -7063,6 +7122,7 @@ async function paintSnapFirst() {
     render(devices, results);
     if (amapActive && window.CHD_AMAP) window.CHD_AMAP.setPiles(amapDevices(), { keepCamera: true });
     snapMeta = { at: newestAt, oldestAgeMs, count: matched, degraded: !data.ok };
+    qstatLog('snap');
     return true;
   } catch (e) {
     console.warn('[snap] 首屏快照读取失败，回退本地缓存/实时', e);
@@ -8308,7 +8368,7 @@ function ensureTMap() {
       });
     };
     if (window.CHD_TMAP && window.CHD_MAP) { boot(); return; }
-    loadScriptOnce('map-data.js?v=193')
+    loadScriptOnce('map-data.js?v=194')
       .then(() => loadScriptOnce('map-tmap.js?v=172'))
       .then(boot)
       .catch(() => done(false));
@@ -8443,11 +8503,11 @@ function ensureAMap() {
       });
     };
     if (window.CHD_AMAP && window.CHD_MAP) { boot(); return; }
-    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=193">` 加载好
+    /* 正常情况下 `map-data.js` 已由页面顶部的静态 `<script src="map-data.js?v=194">` 加载好
        （见那里的长注释：冷启动没有它 → `mapAreaOf()` 的两个兜底同值 → 弧线判据恒真 ✗）。
        所以这里先看 `window.CHD_MAP` 在不在，在就跳过，避免重复拉一次；
        若那个静态标签**没加载成功**（例如断网中途失败），仍会走 `loadScriptOnce` 重试 ✓ */
-    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=193'))
+    (window.CHD_MAP ? Promise.resolve(true) : loadScriptOnce('map-data.js?v=194'))
       .then(preloadMapAssets)
       .then(boot)
       .catch(() => done(false));
@@ -9405,6 +9465,8 @@ async function refresh({ force = false, retried = false, only = null, autoRetry 
     showToast('正在更新…');
     return;
   }
+  /* v3.53：只记用户主动发起的刷新（手点 / 切地址），自动补查不计，避免翻几倍。 */
+  if (!autoRetry && !retried) qstatLog('refresh');
 
   /* 🔴 第一步：手动刷新先算「这一轮该查谁」（2026-10-30 v2.58）。
      有「平台没响应」的桩、或有过期记录时，**只补这几台**，其余刚查过的原样不动。
@@ -12489,6 +12551,9 @@ const CHANGELOG = [
      守门 check_release.py 会按页脚版本校验「首组 from = 当前十位起点」。 */
   /* v3.50–v3.59 同组（v3.51 公告上线、v3.52 公告提速与历史撤回，压成一条写最终状态）。 */
   { from: 'v3.50', d: '2026-12-08 ~ 12-29', items: [
+    /* v3.53：版本自动换新 + 管理员查询数据统计 */
+    '页面发现新版本会自动换上，不用再手动刷新；管理员后台新增「查询数据统计」，'
+      + '按天查看各校区、各位置的查询次数',
     '有重要通知时会主动弹窗提醒（打开页面就弹，不用再等），按校区或全校发送、'
       + '只在设定时间内出现，同时发多条会依次弹出；点「关闭」先放一放，'
       + '点「不再显示当前公告」只对这一条生效、之后的新通知照样会提醒。'
@@ -16255,6 +16320,9 @@ SET_ENTRIES.forEach((e) => {
     /* v3.51：公告发布同属管理员工具，走同一把锁，别让访客看见入口 */
     const n = $('set-notice-btn');
     if (n) n.hidden = !unlocked;
+    /* v3.53：查询数据统计同样只露给解锁后的管理员 */
+    const q = $('set-qstat-btn');
+    if (q) q.hidden = !unlocked;
   };
 
   function paintCfg() {
@@ -16537,6 +16605,90 @@ SET_ENTRIES.forEach((e) => {
     if (t) t.value = '';
   });
   window.plateSyncAdminRow();
+})();
+
+/* ═════════════ 查询数据统计（v3.53） ═════════════
+ * 管理员后台 › 工具里的子弹窗。写口令单次验、不落盘，与公告/排行榜共用 ADMIN_TOKEN。
+ * 数据源 GET /api/admin/query-stats?day=YYYY-MM-DD（D1 qstat_day 聚合表）。 */
+(function () {
+  const API_QSTAT = '/api/admin/query-stats';
+  let qToken = '';
+
+  function qText(id, s) { const el = $(id); if (el) el.textContent = s; }
+  function qErr(msg) { const el = $('qstat-gate-err'); if (el) { el.hidden = false; el.textContent = msg; } }
+  function qGate(show) {
+    const g = $('qstat-gate'), m = $('qstat-main');
+    if (g) g.hidden = !show;
+    if (m) m.hidden = show;
+    if (show) { qToken = ''; const t = $('qstat-token'); if (t) t.value = ''; }
+  }
+  function qTable(rows, cols, emptyMsg) {
+    if (!rows || !rows.length) return '<div class="qstat-empty">' + emptyMsg + '</div>';
+    return '<table class="qstat-tb"><thead><tr>'
+      + cols.map((c) => '<th>' + escapeHtml(c.t) + '</th>').join('') + '</tr></thead><tbody>'
+      + rows.map((r) => '<tr>' + cols.map((c) => '<td>' + escapeHtml(r[c.k]) + '</td>').join('') + '</tr>').join('')
+      + '</tbody></table>';
+  }
+  function qRender(d) {
+    const days = d.days || [];
+    const dayOpts = d.day && days.indexOf(d.day) < 0 ? [d.day].concat(days) : days;
+    const sel = $('qstat-day');
+    if (sel) sel.innerHTML = dayOpts.map((x) =>
+      '<option value="' + escapeHtml(x) + '"' + (x === d.day ? ' selected' : '') + '>' + escapeHtml(x) + '</option>').join('');
+    const cs = d.campuses || [];
+    qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次查询（首屏 '
+      + cs.reduce((s, c) => s + (c.snap || 0), 0) + ' / 刷新 ' + cs.reduce((s, c) => s + (c.refresh || 0), 0) + '）');
+    qText('qstat-note', '口径：一次打开首屏或一次主动刷新记 1 次；不含后台自动采集。');
+    const campusCols = [{ k: 'name', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
+    const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
+    $('qstat-campus').innerHTML = qTable(cs, campusCols, '这一天还没有查询记录。');
+    $('qstat-areas').innerHTML = qTable(d.areas || [], areaCols, '这一天还没有查询记录。');
+    const tr = d.trend || [];
+    qText('qstat-trend', tr.length
+      ? ('近 30 天有数据：' + tr.length + ' 天，累计 ' + tr.reduce((s, x) => s + x.cnt, 0) + ' 次。')
+      : '近 30 天暂无数据。');
+  }
+  async function qLoad(day) {
+    if (!qToken) return;
+    try {
+      const r = await fetch(API_QSTAT + (day ? '?day=' + encodeURIComponent(day) : ''), {
+        cache: 'no-store', headers: { 'x-admin-token': qToken },
+      });
+      if (r.status === 401) { qGate(true); qErr('口令不对，或者不是从本站打开的。'); return; }
+      const d = await r.json();
+      if (!d || !d.ok) { qText('qstat-note', '读取失败：' + ((d && d.error) || '未知错误')); return; }
+      qRender(d);
+    } catch (e) { qText('qstat-note', '没连上，稍后再试。'); }
+  }
+  const dlg = $('dlg-qstat');
+  const btn = $('set-qstat-btn');
+  if (btn) btn.addEventListener('click', () => {
+    const err = $('qstat-gate-err'); if (err) err.hidden = true;
+    qGate(true);
+    if (dlg) dlg.showModal();
+  });
+  const enter = $('qstat-enter');
+  async function qEnter() {
+    const err = $('qstat-gate-err'); if (err) err.hidden = true;
+    const v = (($('qstat-token') || {}).value || '').trim();
+    if (!v) { qErr('先输入写口令。'); return; }
+    qToken = v;
+    const t = $('qstat-token'); if (t) t.value = '';
+    try {
+      const r = await fetch(API_QSTAT, { cache: 'no-store', headers: { 'x-admin-token': qToken } });
+      if (r.status === 401) { qToken = ''; qErr('口令不对，或者不是从本站打开的。'); return; }
+      const d = await r.json();
+      if (!d || !d.ok) { qToken = ''; qErr('读取失败：' + ((d && d.error) || '服务不可用')); return; }
+      qGate(false);
+      qRender(d);
+    } catch (e) { qToken = ''; qErr('没连上，稍后再试。'); }
+  }
+  if (enter) enter.addEventListener('click', qEnter);
+  const tokenIn = $('qstat-token');
+  if (tokenIn) tokenIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); qEnter(); } });
+  const daySel = $('qstat-day');
+  if (daySel) daySel.addEventListener('change', () => qLoad(daySel.value));
+  if (dlg) dlg.addEventListener('close', () => { qToken = ''; const t = $('qstat-token'); if (t) t.value = ''; });
 })();
 
 

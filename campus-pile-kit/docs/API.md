@@ -35,6 +35,8 @@
 | POST | `/api/cred/renew` | 自动续期结果上报，需 `x-admin-token` |
 | GET | `/api/ping` | 自检：只回环境变量**名**与绑定是否存在 |
 | GET / POST / DELETE | `/api/notice` | 弹窗公告读 / 发布 / 撤回（v3.51，v3.52 补历史与按 id 撤回，写需 `x-admin-token`） |
+| POST | `/api/query-log` | 查询动作埋点（v3.53，写 D1 聚合表，同源） |
+| GET | `/api/admin/query-stats` | 管理员按天查各校区/位置查询次数（v3.53，需 `x-admin-token`） |
 
 ## v3.51 弹窗公告（v3.52 补历史与撤回）
 
@@ -277,3 +279,21 @@
 
 建议的最小处置顺序：单独同意文案 + 申诉渠道 → Turnstile 或等价人机校验 →
 审计表清理与月汇总重算 → 监控告警 / 独立 CF 账号。
+
+## v3.53 查询数据统计
+
+复用 `PLATE_DB` 的 `qstat_day(day, campus, area, kind, cnt)` 聚合表，不新增绑定；
+**只存按天×校区×位置×动作的累计数，不存明细、IP 或任何个人信息**。
+日期按北京时间 UTC+8 自然日（`YYYY-MM-DD`），避免 UTC 早上 8 点换天。
+
+- `POST /api/query-log`（同源，写失败静默、绝不影响查桩）：
+  请求体 `{ "loc": "渭水-朝晖体育场南", "kind": "snap" | "refresh" }`。
+  `loc` 必须是 `catalog.json` 中 20 个分区的中文全名之一，或 `渭水/北院/南院/雁塔/小寨/全部`
+  （分别表示某校区全图 / 全站查询）；其余值返回 400 `bad_param`。
+  `kind`：`snap` = 首屏快照送达，`refresh` = 用户主动刷新（含切地址），
+  不含后台 `chd-snap` 每分钟自动采数，也不按 `/api/pile` 批次放大。
+- `GET /api/admin/query-stats?day=YYYY-MM-DD`：鉴权复用 `ADMIN_TOKEN` + `x-admin-token`
+  与失败计数；`day` 缺省为北京时间今天。返回
+  `{ ok, day, total, campuses[], areas[], days[], trend[], campusNames }`，
+  其中 `campuses` / `areas` 均含 `snap` / `refresh` / `cnt` 并按 `cnt` 降序，
+  `days` 与 `trend` 覆盖近 30 天，`cache-control: no-store`。

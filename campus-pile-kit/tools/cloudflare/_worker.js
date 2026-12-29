@@ -39,6 +39,8 @@
  *   POST /api/cred/renew           自动续期结果上报
  *   GET|POST /api/cred             凭证元数据读 / 密文与明文凭证写
  *   GET|POST|DELETE /api/notice    弹窗公告读 / 发布 / 撤回（v3.51）
+ *   POST /api/query-log            查询动作埋点（v3.53，写 D1 聚合表）
+ *   GET  /api/admin/query-stats    管理员按天查各校区/位置查询次数（v3.53）
  *
  * 代码组织（按出现顺序编号 [W01]~[W15]，见各分节标题）：
  *   常量与回源配置 → 查询代理与限流 → 来源校验 → 凭证与鉴权 →
@@ -1137,6 +1139,12 @@ const PLATE_DDL = [
     + 'key TEXT PRIMARY KEY, val INTEGER NOT NULL DEFAULT 0)',
   'CREATE TABLE IF NOT EXISTS plate_audit('
     + 'id INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER, action TEXT, plate_hash TEXT, who TEXT)',
+  /* v3.53：查询热度聚合表。只存「按天×校区×位置×动作」的累计数，不存明细/IP，
+     20 区 × 2 动作 × 30 天最多 1200 行，D1 免费额度内随便跑。 */
+  'CREATE TABLE IF NOT EXISTS qstat_day('
+    + 'day TEXT NOT NULL, campus TEXT NOT NULL, area TEXT NOT NULL,'
+    + ' kind TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,'
+    + ' PRIMARY KEY(day, campus, area, kind))',
 ];
 let plateSchemaReady = false;
 
@@ -1163,6 +1171,132 @@ async function plateInit(db) {
     'INSERT OR IGNORE INTO plate_meta(key,val) VALUES(?, (SELECT COUNT(*) FROM reports))')
     .bind('rows').run();
   plateSchemaReady = true;
+}
+
+/* ===== v3.53 [W15b] 查询热度监管（POST /api/query-log、GET /api/admin/query-stats） =====
+ * 口径：只记「用户查询动作」——首屏快照送达（snap）与主动刷新（refresh），
+ *       不含后台 chd-snap 每分钟的自动采数，也不按 /api/pile 批次放大。
+ * 粒度：20 个分区的中文全名（即前端 getFilter() 的原值，与 catalog.json 逐字一致）
+ *       + 5 个校区全图 + 全部；按校区、按位置两级汇总。
+ * 落点：复用 PLATE_DB 的 qstat_day 聚合表，只存 cnt，不存明细/IP，无隐私风险。
+ */
+const QSTAT_AREAS = {
+  '渭水-朝晖体育场南': { area: 'chaohui', campus: '渭水', name: '朝晖体育场南' },
+  '渭水-北门': { area: 'beimen', campus: '渭水', name: '北门' },
+  '渭水-20号楼': { area: 'b20', campus: '渭水', name: '20号楼' },
+  '渭水-物业服务中心': { area: 'wuye', campus: '渭水', name: '物业服务中心' },
+  '渭水-住宅': { area: 'zhu', campus: '渭水', name: '住宅' },
+  '北院-体育馆北停车场': { area: 'beiyuan', campus: '北院', name: '体育馆北停车场' },
+  '雁塔-水利与环境学院': { area: 'shuiyuan', campus: '雁塔', name: '水利与环境学院' },
+  '雁塔-图书馆': { area: 'tushuguan', campus: '雁塔', name: '图书馆' },
+  '雁塔-5号学生公寓南部': { area: 'w5', campus: '雁塔', name: '5号学生公寓南部' },
+  '雁塔-停车场出口': { area: 'park', campus: '雁塔', name: '停车场出口' },
+  '南院-3号楼东南': { area: 'n3se', campus: '南院', name: '3号楼东南' },
+  '南院-二区7号楼': { area: 'n7', campus: '南院', name: '二区7号楼' },
+  '南院-三区7号楼': { area: 'n7b', campus: '南院', name: '三区7号楼' },
+  '南院-9号楼': { area: 'n9', campus: '南院', name: '9号楼' },
+  '南院-东门': { area: 'ndoor', campus: '南院', name: '东门' },
+  '渭水-公路学院南': { area: 'gonglunan', campus: '渭水', name: '公路学院南' },
+  '渭水-鸿远1区': { area: 'hongyuan1', campus: '渭水', name: '鸿远1区' },
+  '小寨-学生食堂北': { area: 'xzb', campus: '小寨', name: '学生食堂北' },
+  '小寨-学生食堂西北': { area: 'xza', campus: '小寨', name: '学生食堂西北' },
+  '小寨-南门北': { area: 'xzc', campus: '小寨', name: '南门北' },
+};
+const QSTAT_CAMPUSES = ['渭水', '北院', '南院', '雁塔', '小寨', '全部'];
+/** 按分区 key 反查中文名（读接口用，写接口按中文全名入参）。 */
+const QSTAT_BY_KEY = {};
+for (const loc in QSTAT_AREAS) QSTAT_BY_KEY[QSTAT_AREAS[loc].area] = QSTAT_AREAS[loc];
+/** 北京时间自然日 YYYY-MM-DD（UTC 会在早上 8 点换天，和用户的「每天」对不上）。 */
+function qstatDay(ts) {
+  return new Date((ts || Date.now()) + 8 * 3600000).toISOString().slice(0, 10);
+}
+
+/** POST /api/query-log：前端查询动作埋点，写失败绝不阻断查桩。 */
+async function queryLogWrite(request, url, env) {
+  if (request.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
+  if (!sameSiteRequest(request, url)) return json({ ok: false, error: 'bad_origin' }, 403);
+  if (!env.PLATE_DB) return json({ ok: false, error: 'db_not_bound' });
+  let body;
+  try { body = await request.json(); } catch (e) { return json({ ok: false, error: 'bad_json' }, 400); }
+  const loc = String((body && body.loc) || '').slice(0, 40);
+  const kind = String((body && body.kind) || '').slice(0, 12);
+  const meta = Object.prototype.hasOwnProperty.call(QSTAT_AREAS, loc) ? QSTAT_AREAS[loc] : null;
+  const isCampus = QSTAT_CAMPUSES.indexOf(loc) >= 0;
+  if ((!meta && !isCampus) || (kind !== 'snap' && kind !== 'refresh')) {
+    return json({ ok: false, error: 'bad_param' }, 400);
+  }
+  const campus = meta ? meta.campus : loc;
+  const area = meta ? meta.area : loc;
+  try {
+    await plateInit(env.PLATE_DB);
+    await env.PLATE_DB.prepare(
+      'INSERT INTO qstat_day(day,campus,area,kind,cnt) VALUES(?,?,?,?,1)'
+      + ' ON CONFLICT(day,campus,area,kind) DO UPDATE SET cnt=cnt+1'
+    ).bind(qstatDay(Date.now()), campus, area, kind).run();
+    return json({ ok: true });
+  } catch (e) {
+    console.error('[qstat] 写入失败', e);
+    return json({ ok: false, error: 'write_failed' });
+  }
+}
+
+/** GET /api/admin/query-stats?day=YYYY-MM-DD：管理员按天看各校区/位置查询次数。 */
+async function queryStatsRead(request, url, env) {
+  const guard = await noticeAdminOk(request, env);
+  if (guard) return guard;
+  if (!env.PLATE_DB) return json({ ok: false, error: 'db_not_bound' }, 501);
+  const qd = url.searchParams.get('day') || '';
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(qd) ? qd : qstatDay(Date.now());
+  const since = qstatDay(Date.now() - 30 * 86400000);
+  try {
+    await plateInit(env.PLATE_DB);
+    const rs = await env.PLATE_DB.prepare(
+      'SELECT day,campus,area,kind,cnt FROM qstat_day WHERE day >= ? ORDER BY day DESC'
+    ).bind(since).all();
+    const rows = (rs && rs.results) || [];
+    const daySet = new Set();
+    const trendMap = new Map();
+    const areaMap = new Map();
+    const campusMap = new Map();
+    let total = 0;
+    for (const r of rows) {
+      const cnt = Number(r.cnt || 0);
+      daySet.add(r.day);
+      trendMap.set(r.day, (trendMap.get(r.day) || 0) + cnt);
+      if (r.day !== day) continue;
+      total += cnt;
+      const meta = QSTAT_BY_KEY[r.area];
+      const name = meta ? meta.name : (r.area === '全部' ? '全部' : r.area + '全校区');
+      const a = areaMap.get(r.area) || {
+        area: r.area, campus: r.campus, campusName: r.campus,
+        name, cnt: 0, snap: 0, refresh: 0,
+      };
+      a.cnt += cnt;
+      if (r.kind === 'snap' || r.kind === 'refresh') a[r.kind] += cnt;
+      areaMap.set(r.area, a);
+      const c = campusMap.get(r.campus) || {
+        campus: r.campus, name: r.campus, cnt: 0, snap: 0, refresh: 0,
+      };
+      c.cnt += cnt;
+      if (r.kind === 'snap' || r.kind === 'refresh') c[r.kind] += cnt;
+      campusMap.set(r.campus, c);
+    }
+    const resp = json({
+      ok: true, day, total,
+      campuses: [...campusMap.values()].sort((a, b) => b.cnt - a.cnt),
+      areas: [...areaMap.values()].sort((a, b) => b.cnt - a.cnt),
+      days: [...daySet].sort().reverse(),
+      trend: [...trendMap.entries()]
+        .sort((a, b) => (a[0] < b[0] ? -1 : 1))
+        .map(([d, cnt]) => ({ day: d, cnt })),
+      campusNames: QSTAT_CAMPUSES,
+    });
+    resp.headers.set('cache-control', 'no-store');
+    return resp;
+  } catch (e) {
+    console.error('[qstat] 读取失败', e);
+    return json({ ok: false, error: 'read_failed' }, 500);
+  }
 }
 
 /** 日与月都按北京时间 UTC+8 的自然边界算。用 UTC 会在每天早上 8 点重置，
@@ -2043,6 +2177,13 @@ export default {
       if (request.method === 'POST') return noticePublish(request, env);
       if (request.method === 'DELETE') return noticeDelete(request, env, url);
       return json({ ok: false, error: 'method_not_allowed' }, 405);
+    }
+
+    // ---- [W15b] 查询热度监管（v3.53）：埋点写 + 管理员按天读 ----
+    if (path === '/api/query-log') return queryLogWrite(request, url, env);
+    if (path === '/api/admin/query-stats') {
+      if (request.method !== 'GET') return json({ ok: false, error: 'method_not_allowed' }, 405);
+      return queryStatsRead(request, url, env);
     }
 
     if (path !== '/api/cred') return json({ ok: false, error: 'not_found' }, 404);

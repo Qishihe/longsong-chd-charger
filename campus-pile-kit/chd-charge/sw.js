@@ -453,7 +453,9 @@
    页面 #app-ver、?v= 与 SHELL 的 map-data.js?v=194 同步升号。 */
 /* v310 → v311（2026-12-29 v3.53 续）：统计后台补 my_chu 来源列；
    改了 index.html，按发布红线单独再换一次壳。 */
-const CACHE = 'campus-pile-v311';
+/* v311 → v312（2026-12-29 v3.53 续）：my_chu 从「全部」行拆出，后台单列展示；
+   改了 index.html，按发布红线单独再换一次壳。 */
+const CACHE = 'campus-pile-v312';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，

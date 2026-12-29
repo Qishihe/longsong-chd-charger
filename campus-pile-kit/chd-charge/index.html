@@ -2939,6 +2939,8 @@ html[data-mat="deepsea"]{ --hint:#97B7C6; }
       <div class="qstat-wrap" id="qstat-campus"></div>
       <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">按位置</p>
       <div class="qstat-wrap" id="qstat-areas"></div>
+      <p class="note" style="margin:12px 0 6px; font-weight:700; color:var(--text)">my_chu 查询（不分区，客户端整体）</p>
+      <div class="qstat-wrap" id="qstat-mychu"></div>
       <p class="note" id="qstat-trend" style="margin-top:12px"></p>
     </div>
   </div>
@@ -16637,15 +16639,20 @@ SET_ENTRIES.forEach((e) => {
       '<option value="' + escapeHtml(x) + '"' + (x === d.day ? ' selected' : '') + '>' + escapeHtml(x) + '</option>').join('');
     const cs = d.campuses || [];
     const srcs = d.sources || [];
-    const srcSum = srcs.map((s) => s.name + ' ' + s.cnt).join(' / ');
-    qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次查询（首屏 '
-      + cs.reduce((s, c) => s + (c.snap || 0), 0) + ' / 刷新 ' + cs.reduce((s, c) => s + (c.refresh || 0), 0)
-      + (srcSum ? '；' + srcSum : '') + '）');
-    qText('qstat-note', '口径：网页一次首屏或一次主动刷新记 1 次；my_chu 按 Dart 客户端识别，同设备每分钟每动作最多记 1 次，归入「全部」；不含后台自动采集。');
-    const campusCols = [{ k: 'name', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'web', t: '网页' }, { k: 'mychu', t: 'my_chu' }, { k: 'cnt', t: '合计' }];
-    const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'web', t: '网页' }, { k: 'mychu', t: 'my_chu' }, { k: 'cnt', t: '合计' }];
+    const webCnt = (srcs.find((s) => s.src === 'web') || {}).cnt || 0;
+    const mychuCnt = (srcs.find((s) => s.src === 'mychu') || {}).cnt || 0;
+    qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次查询（网页 ' + webCnt + ' / my_chu ' + mychuCnt + '）');
+    qText('qstat-note', '口径：网页「首屏」= 打开网站自动拉快照，「刷新」= 主动刷新或切地址，按校区/位置归档；my_chu 按 Dart 客户端识别，同设备每分钟每动作最多记 1 次，不分区单列；不含后台自动采集。');
+    const campusCols = [{ k: 'name', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
+    const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
     $('qstat-campus').innerHTML = qTable(cs, campusCols, '这一天还没有查询记录。');
     $('qstat-areas').innerHTML = qTable(d.areas || [], areaCols, '这一天还没有查询记录。');
+    const ms = d.mychuStat || { snap: 0, refresh: 0, cnt: 0 };
+    $('qstat-mychu').innerHTML = qTable(
+      [{ name: 'my_chu', snap: ms.snap || 0, refresh: ms.refresh || 0, cnt: ms.cnt || 0 }],
+      [{ k: 'name', t: '客户端' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }],
+      '这一天没有 my_chu 查询记录。',
+    );
     const tr = d.trend || [];
     qText('qstat-trend', tr.length
       ? ('近 30 天有数据：' + tr.length + ' 天，累计 ' + tr.reduce((s, x) => s + x.cnt, 0) + ' 次。')

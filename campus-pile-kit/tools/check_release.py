@@ -595,8 +595,10 @@ def main():
             and "ctx.waitUntil(qstatMychuHit" in worker
             and "MYCHU_UA_RE" in worker
             and "sources: [" in worker
-            and "k: 'mychu', t: 'my_chu'" in ix_code,
-            "my_chu 经 Dart UA 服务端识别并按分钟去重，后台按网页/my_chu 来源分列")
+            and "mychuStat," in worker
+            and 'id="qstat-mychu"' in ix
+            and "d.mychuStat" in ix_code,
+            "my_chu 经 Dart UA 服务端识别并按分钟去重，后台不分区单列展示")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

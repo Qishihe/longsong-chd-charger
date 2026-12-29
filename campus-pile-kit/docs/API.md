@@ -289,7 +289,8 @@
 my_chu 客户端零改动接入（v3.53.1）：Worker 在 `/api/snap` 与 `/api/pile` 入口按
 `Dart/x (dart:io)` UA 识别 Flutter 客户端，经 `qstat_mychu_dedup(分钟桶, IP 哈希, 动作)`
 按「同 IP 每动作每分钟最多 1 次」去重后，记入 `qstat_mychu_day` 的「全部」行；
-服务端没有设备号到分区的映射，因此 my_chu 只汇总到「全部」，不落 20 个分区。
+服务端没有设备号到分区的映射，因此 my_chu 不进按校区/按位置汇总，
+在响应 `mychuStat` 中单独列出（含 `snap` / `refresh` / `cnt`），不落 20 个分区。
 
 - `POST /api/query-log`（同源，写失败静默、绝不影响查桩）：
   请求体 `{ "loc": "渭水-朝晖体育场南", "kind": "snap" | "refresh" }`。
@@ -299,7 +300,8 @@ my_chu 客户端零改动接入（v3.53.1）：Worker 在 `/api/snap` 与 `/api/
   不含后台 `chd-snap` 每分钟自动采数，也不按 `/api/pile` 批次放大。
 - `GET /api/admin/query-stats?day=YYYY-MM-DD`：鉴权复用 `ADMIN_TOKEN` + `x-admin-token`
   与失败计数；`day` 缺省为北京时间今天。返回
-  `{ ok, day, total, sources[], campuses[], areas[], days[], trend[], campusNames }`，
-  其中 `campuses` / `areas` 均含 `snap` / `refresh` / `web` / `mychu` / `cnt` 并按 `cnt` 降序，
-  `sources` 为当日网页与 my_chu 各自的合计，`days` 与 `trend` 覆盖近 30 天，
+  `{ ok, day, total, sources[], mychuStat, campuses[], areas[], days[], trend[], campusNames }`，
+  其中 `campuses` / `areas` 只统计网页，均含 `snap` / `refresh` / `cnt` 并按 `cnt` 降序；
+  `sources` 为当日网页与 my_chu 各自的合计，`mychuStat` 为 my_chu 的
+  `{ snap, refresh, cnt }` 单列统计；`days` 与 `trend` 覆盖近 30 天，
   `cache-control: no-store`。

@@ -1310,6 +1310,7 @@ async function queryStatsRead(request, url, env) {
     const areaMap = new Map();
     const campusMap = new Map();
     const srcMap = { web: 0, mychu: 0 };
+    const mychuStat = { snap: 0, refresh: 0, cnt: 0 };
     let total = 0;
     for (const r of rows) {
       const cnt = Number(r.cnt || 0);
@@ -1319,6 +1320,12 @@ async function queryStatsRead(request, url, env) {
       if (r.day !== day) continue;
       total += cnt;
       srcMap[src] += cnt;
+      /* my_chu 服务端拿不到分区，单列统计，不混进按校区/按位置表。 */
+      if (src === 'mychu') {
+        mychuStat.cnt += cnt;
+        if (r.kind === 'snap' || r.kind === 'refresh') mychuStat[r.kind] += cnt;
+        continue;
+      }
       const meta = QSTAT_BY_KEY[r.area];
       const name = meta ? meta.name : (r.area === '全部' ? '全部' : r.area + '全校区');
       const a = areaMap.get(r.area) || {
@@ -1343,6 +1350,7 @@ async function queryStatsRead(request, url, env) {
         { src: 'web', name: '网页', cnt: srcMap.web },
         { src: 'mychu', name: 'my_chu', cnt: srcMap.mychu },
       ],
+      mychuStat,
       campuses: [...campusMap.values()].sort((a, b) => b.cnt - a.cnt),
       areas: [...areaMap.values()].sort((a, b) => b.cnt - a.cnt),
       days: [...daySet].sort().reverse(),

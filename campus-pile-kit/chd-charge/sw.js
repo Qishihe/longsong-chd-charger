@@ -449,7 +449,9 @@
 /* v289 → v290（2026-11-29 v3.46 勘误）：9号楼 J-10/11/12 三台原先写成同一坐标，
    地图上叠成一个点。最西列按手绘图拆成 10/11/12 竖排 —— map-amap.js 内容变了，
    页面里 `map-amap.js?v=` 178 → 179；map-data.js 没动 → SHELL 仍是 6 项、?v= 不动，只换壳名。 */
-const CACHE = 'campus-pile-v307';
+/* v307 → v308（2026-12-29 v3.52 续）：版本指纹 /version.json 改 no-store 直通，
+   导航分支开 ?__up=1 直连旁路 —— 页面探测到新版本后自动重载，不再靠用户点刷新。 */
+const CACHE = 'campus-pile-v308';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，
@@ -700,6 +702,14 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
+  /* v3.52：版本指纹必须每次回源，绝不走下方静态资源的缓存回放 ——
+   * 否则页面 __verPrefetch 一直拿到旧版号，自动换新永远不会触发。
+   * 🔴 只认同源，别把外部 URL 顺手拦了。 */
+  if (url.origin === self.location.origin && url.pathname === '/version.json') {
+    event.respondWith(fetch(request, { cache: 'no-store' }));
+    return;
+  }
+
   /* ===== v3.36：高德 SDK 主脚本缓存（只此一个 URL）=====
    * 命中条件极窄：host = webapi.amap.com、path = /maps、且 query 里 v=2.0、无其它业务参数。
    * 这么严是为了绝不误伤同域的 checkredirect / ipLocation / theme 图标等动态接口，
@@ -775,6 +785,11 @@ self.addEventListener('fetch', (event) => {
          老实等网络，否则 1.2 秒一到会主动掐掉，反而把唯一那份响应也弄丢。 */
       const cached = await readCachedDoc(cacheKey);
       if (!cached) return (await netP) || offlinePage();
+
+      /* v3.52：页面探测到新版本后的自动重载带 ?__up=1，必须直连网络 ——
+       * 否则 v3.49 的「缓存先出」会把旧 HTML 再放一遍，等于白换。
+       * 后台写桶照常执行，新 HTML 入桶后下次正常打开也是新版。 */
+      if (url.searchParams.get('__up') === '1') return (await netP) || cached;
 
       /* v3.49（2026-12-08）：导航改「缓存先出 + 后台换新」。
        *

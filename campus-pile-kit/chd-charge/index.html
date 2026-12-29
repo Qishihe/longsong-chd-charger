@@ -41,6 +41,12 @@
    不动 DOM；主脚本 noticePull() 直接消费，命中 30 秒边缘缓存。 */
 window.__noticePrefetch = fetch('/api/notice').then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
 </script>
+<script>
+/* v3.52 自动换新：在 <head> 极早发出 /version.json（SW 侧 no-store 直通），
+   与 HTML 剩余部分并行下载；主脚本末尾读出并与页脚 #app-ver 比对，
+   版本不一致就带 ?__up=1 自动重载，不等 SW update、不等用户点刷新。 */
+window.__verPrefetch = fetch('/version.json', { cache: 'no-store' }).then(function(r){ return r.ok ? r.json() : null; }).catch(function(){ return null; });
+</script>
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png?v=1">
 <link rel="icon" type="image/svg+xml" href="icons/favicon.svg?v=1">
 <style>
@@ -18202,6 +18208,35 @@ function swTipHide() {
   if (el) el.classList.remove('show');
 }
 
+/* v3.52 自动换新：比对线上 version.json 与页脚 #app-ver，不一致就自己重载一次。
+ * 🔴 这次的 fetch 在 <head> 就发出（__verPrefetch），与 HTML 并行，不额外等网络；
+ *    SW 对 /version.json 做 no-store 直通，保证拿到的不是旧缓存里的旧版号。
+ * 🔴 重载必须带 ?__up=1：v3.49 导航是「缓存先出」，不带这个旁路会再把旧 HTML
+ *    放一遍，等于白换。sessionStorage 记目标版本，同一版只自动换一次，防死循环。 */
+function verBumpSeen(v) { try { return sessionStorage.getItem('cpk.ver.bump') === v; } catch (e) { return false; } }
+function verBumpMark(v) { try { sessionStorage.setItem('cpk.ver.bump', v); } catch (e) {} }
+let verBumping = false;
+function verAutoBump(force) {
+  if (verBumping) return;
+  const m = (($('app-ver') || {}).textContent || '').match(/v(\d+(?:\.\d+)+)/);
+  if (!m) return;
+  const p = force
+    ? fetch('/version.json', { cache: 'no-store' }).then((r) => r.ok ? r.json() : null).catch(() => null)
+    : Promise.resolve(window.__verPrefetch);
+  window.__verPrefetch = null;
+  Promise.resolve(p).then((v) => {
+    if (!v || !v.v || v.v === m[1]) return;
+    const target = String(v.v);
+    if (verBumpSeen(target)) return;
+    verBumping = true;
+    verBumpMark(target);
+    const u = new URL(location.href);
+    u.searchParams.set('__up', '1');
+    location.replace(u.pathname + u.search + u.hash);
+  });
+}
+verAutoBump(false);
+
 if ('serviceWorker' in navigator) {
   /* 必须在 register 之前读一次：注册之后 controller 可能已经被新壳抢走。 */
   const hadController = !!navigator.serviceWorker.controller;
@@ -18213,7 +18248,10 @@ if ('serviceWorker' in navigator) {
         navigator.serviceWorker.addEventListener('controllerchange', () => {
           if (swapped) return;
           swapped = true;
-          swTipShow();
+          /* 新壳已接管，此时 version.json 必定直通回源；老用户第一次发版
+             靠这一下补上自动换新（此前旧壳可能把 version.json 缓存住了）。 */
+          verAutoBump(true);
+          swTipShow();          // 仅换壳、v 未变时仍有提示兜底
         });
       }
       /* 挂了一整天的页面（这站真的有用户这么用）不会自己去查新版本。

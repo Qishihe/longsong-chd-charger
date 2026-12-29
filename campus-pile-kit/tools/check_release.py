@@ -397,6 +397,18 @@ def main():
     c.check(bool(chg) and not any(w in chg for w in ('排行榜', '月榜', '撤销', '写口令')),
             "公告不宣传管理员专属的排行榜与撤销",
             "按反馈删掉那条，别在版本更新里再补回来")
+    # 2026-12-29：版本更新按「每十个合在一起」归档（v3.50–v3.59 一组，
+    # 下一组 v3.40–v3.49），不许 3.51 / 3.52 各起一组把顺序搞乱。
+    chg_from = re.findall(r"\{\s*from:\s*'v(\d+)\.(\d+)'", chg)
+    ver_m = re.search(r'id="app-ver"[^>]*>版本 v(\d+)\.(\d+)', ix)
+    want_open = (ver_m.group(1) + '.' + ver_m.group(2)[0] + '0') if ver_m else ''
+    got_open = (chg_from[0][0] + '.' + chg_from[0][1]) if chg_from else ''
+    tens = [int(m[1]) for m in chg_from]
+    c.check(bool(ver_m) and bool(chg_from) and got_open == want_open
+            and all(t % 10 == 0 for t in tens)
+            and all(tens[i] - tens[i + 1] == 10 for i in range(len(tens) - 1)),
+            "更新公告按每十个一组（首组 from 为当前十位起点，组间逐档递减）",
+            f"页脚 v{ver_m.group(1) + '.' + ver_m.group(2) if ver_m else '?'} → 首组应 {want_open}，实际 {got_open}，各组 {tens}")
     # 2026-11-10：排行榜弹窗重做——先输写口令进主界面，顶部「某一天 / 整月」分段
     # + 原生日历选择器（date / month）+ 校区下拉；口令只在会话内用一次。
     c.check('id="rank-gate"' in ix and 'id="rank-main"' in ix

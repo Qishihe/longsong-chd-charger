@@ -1183,8 +1183,8 @@ async function plateInit(db) {
 }
 
 /* ===== v3.53 [W15b] 查询热度监管（POST /api/query-log、GET /api/admin/query-stats） =====
- * 口径：只记「用户查询动作」——首屏快照送达（snap）与主动刷新（refresh），
- *       不含后台 chd-snap 每分钟的自动采数，也不按 /api/pile 批次放大。
+ * 口径（v3.53.2 收窄）：只记「用户主动刷新」（refresh）——点刷新、切地址、强制刷新；
+ *       首屏快照、后台 chd-snap 自动采数与自动补查都不计，也不按 /api/pile 批次放大。
  * 粒度：20 个分区的中文全名（即前端 getFilter() 的原值，与 catalog.json 逐字一致）
  *       + 5 个校区全图 + 全部；按校区、按位置两级汇总。
  * 落点：复用 PLATE_DB 的 qstat_day 聚合表，只存 cnt，不存明细/IP，无隐私风险。
@@ -1231,7 +1231,8 @@ async function queryLogWrite(request, url, env) {
   const kind = String((body && body.kind) || '').slice(0, 12);
   const meta = Object.prototype.hasOwnProperty.call(QSTAT_AREAS, loc) ? QSTAT_AREAS[loc] : null;
   const isCampus = QSTAT_CAMPUSES.indexOf(loc) >= 0;
-  if ((!meta && !isCampus) || (kind !== 'snap' && kind !== 'refresh')) {
+  /* v3.53.2：只记主动刷新（首屏快照与后台自动采数都不计）。 */
+  if ((!meta && !isCampus) || kind !== 'refresh') {
     return json({ ok: false, error: 'bad_param' }, 400);
   }
   const campus = meta ? meta.campus : loc;
@@ -1250,8 +1251,8 @@ async function queryLogWrite(request, url, env) {
 }
 
 /* my_chu 零客户端改动统计：Flutter 的 package:http 默认 UA 是 Dart/x (dart:io)，
- * 与浏览器 Mozilla/5.0 不重叠。服务端只拿到 /api/snap?area=all 与 /api/pile 的 ids，
- * 没有「设备号 → 分区」映射，所以统一记到「全部」，在后台用来源列与网页区分。 */
+ * 与浏览器 Mozilla/5.0 不重叠。只统计主动刷新 /api/pile（首屏快照不计）；
+ * 请求里只有设备号 ids、没有「设备号 → 分区」映射，所以单列展示，不进分区表。 */
 const MYCHU_UA_RE = /Dart\/[\d.]+ \(dart:io\)|my_chu/i;
 /** IP 哈希（FNV-1a 32 位）：去重桶不落明文 IP。 */
 function qstatIph(request) {
@@ -1310,9 +1311,11 @@ async function queryStatsRead(request, url, env) {
     const areaMap = new Map();
     const campusMap = new Map();
     const srcMap = { web: 0, mychu: 0 };
-    const mychuStat = { snap: 0, refresh: 0, cnt: 0 };
+    const mychuStat = { refresh: 0, cnt: 0 };
     let total = 0;
     for (const r of rows) {
+      /* v3.53.2：只统计主动刷新；历史表里残留的 snap 行一并忽略。 */
+      if (r.kind !== 'refresh') continue;
       const cnt = Number(r.cnt || 0);
       const src = r.src === 'mychu' ? 'mychu' : 'web';
       daySet.add(r.day);
@@ -1323,25 +1326,23 @@ async function queryStatsRead(request, url, env) {
       /* my_chu 服务端拿不到分区，单列统计，不混进按校区/按位置表。 */
       if (src === 'mychu') {
         mychuStat.cnt += cnt;
-        if (r.kind === 'snap' || r.kind === 'refresh') mychuStat[r.kind] += cnt;
+        mychuStat.refresh += cnt;
         continue;
       }
       const meta = QSTAT_BY_KEY[r.area];
       const name = meta ? meta.name : (r.area === '全部' ? '全部' : r.area + '全校区');
       const a = areaMap.get(r.area) || {
         area: r.area, campus: r.campus, campusName: r.campus,
-        name, cnt: 0, snap: 0, refresh: 0, web: 0, mychu: 0,
+        name, cnt: 0, refresh: 0,
       };
       a.cnt += cnt;
-      a[src] += cnt;
-      if (r.kind === 'snap' || r.kind === 'refresh') a[r.kind] += cnt;
+      a.refresh += cnt;
       areaMap.set(r.area, a);
       const c = campusMap.get(r.campus) || {
-        campus: r.campus, name: r.campus, cnt: 0, snap: 0, refresh: 0, web: 0, mychu: 0,
+        campus: r.campus, name: r.campus, cnt: 0, refresh: 0,
       };
       c.cnt += cnt;
-      c[src] += cnt;
-      if (r.kind === 'snap' || r.kind === 'refresh') c[r.kind] += cnt;
+      c.refresh += cnt;
       campusMap.set(r.campus, c);
     }
     const resp = json({
@@ -2146,9 +2147,10 @@ export default {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
 
-    /* my_chu 零改动统计：仅 Dart UA 命中，waitUntil 不阻塞查桩、写失败静默。 */
-    if (ctx && ctx.waitUntil && (path === '/api/snap' || path === '/api/pile')) {
-      ctx.waitUntil(qstatMychuHit(request, env, path === '/api/snap' ? 'snap' : 'refresh'));
+    /* my_chu 零改动统计：仅 Dart UA 的主动刷新（/api/pile）计入；
+       waitUntil 不阻塞查桩、写失败静默。 */
+    if (ctx && ctx.waitUntil && path === '/api/pile') {
+      ctx.waitUntil(qstatMychuHit(request, env, 'refresh'));
     }
 
     if (RETIRED.has(path) || RETIRED_PREFIX.some((p) => path.startsWith(p))) {

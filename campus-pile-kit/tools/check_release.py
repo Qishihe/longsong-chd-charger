@@ -577,9 +577,11 @@ def main():
             and "noticeAdminOk(request, env)" in worker
             and "qstatDay(Date.now())" in worker,
             "Worker 注册查询埋点与管理员按天统计接口，复用 PLATE_DB 与写口令，按北京自然日落库")
-    c.check("qstatLog('snap')" in ix_code and "qstatLog('refresh')" in ix_code
-            and "!autoRetry && !retried" in ix_code,
-            "首屏快照与用户主动刷新各记一次查询动作，自动补查不重复计数")
+    c.check("qstatLog()" in ix_code and "qstatLog('snap')" not in ix_code
+            and "!autoRetry && !retried" in ix_code
+            and "kind !== 'refresh'" in worker
+            and "if (r.kind !== 'refresh') continue;" in worker,
+            "只统计主动刷新，首屏快照、历史 snap 行与自动补查都不计数")
     c.check('id="set-qstat-btn"' in ix and 'id="dlg-qstat"' in ix
             and 'id="qstat-gate"' in ix and 'id="qstat-campus"' in ix
             and 'id="qstat-areas"' in ix and "$('set-qstat-btn')" in ix_code
@@ -593,6 +595,7 @@ def main():
             and "CREATE TABLE IF NOT EXISTS qstat_mychu_dedup" in worker
             and "qstatMychuHit(request, env" in worker
             and "ctx.waitUntil(qstatMychuHit" in worker
+            and "if (ctx && ctx.waitUntil && path === '/api/pile')" in worker
             and "MYCHU_UA_RE" in worker
             and "sources: [" in worker
             and "mychuStat," in worker

@@ -286,22 +286,22 @@
 **只存按天×校区×位置×动作的累计数，不存明细、IP 或任何个人信息**。
 日期按北京时间 UTC+8 自然日（`YYYY-MM-DD`），避免 UTC 早上 8 点换天。
 
-my_chu 客户端零改动接入（v3.53.1）：Worker 在 `/api/snap` 与 `/api/pile` 入口按
+my_chu 客户端零改动接入（v3.53.1，v3.53.2 收窄为只记刷新）：Worker 在 `/api/pile` 入口按
 `Dart/x (dart:io)` UA 识别 Flutter 客户端，经 `qstat_mychu_dedup(分钟桶, IP 哈希, 动作)`
-按「同 IP 每动作每分钟最多 1 次」去重后，记入 `qstat_mychu_day` 的「全部」行；
+按「同 IP 每分钟最多 1 次」去重后记入 `qstat_mychu_day`；首屏快照不计。
 服务端没有设备号到分区的映射，因此 my_chu 不进按校区/按位置汇总，
-在响应 `mychuStat` 中单独列出（含 `snap` / `refresh` / `cnt`），不落 20 个分区。
+在响应 `mychuStat` 中单独列出（含 `refresh` / `cnt`），不落 20 个分区。
 
 - `POST /api/query-log`（同源，写失败静默、绝不影响查桩）：
-  请求体 `{ "loc": "渭水-朝晖体育场南", "kind": "snap" | "refresh" }`。
+  请求体 `{ "loc": "渭水-朝晖体育场南", "kind": "refresh" }`。
   `loc` 必须是 `catalog.json` 中 20 个分区的中文全名之一，或 `渭水/北院/南院/雁塔/小寨/全部`
-  （分别表示某校区全图 / 全站查询）；其余值返回 400 `bad_param`。
-  `kind`：`snap` = 首屏快照送达，`refresh` = 用户主动刷新（含切地址），
-  不含后台 `chd-snap` 每分钟自动采数，也不按 `/api/pile` 批次放大。
+  （分别表示某校区全图 / 全站刷新）；其余值返回 400 `bad_param`。
+  `kind` 只能是 `refresh`（点刷新 / 切地址 / 强制刷新），`snap` 与其他值返回 400；
+  不含首屏快照、后台 `chd-snap` 每分钟自动采数与自动补查，也不按 `/api/pile` 批次放大。
 - `GET /api/admin/query-stats?day=YYYY-MM-DD`：鉴权复用 `ADMIN_TOKEN` + `x-admin-token`
   与失败计数；`day` 缺省为北京时间今天。返回
   `{ ok, day, total, sources[], mychuStat, campuses[], areas[], days[], trend[], campusNames }`，
-  其中 `campuses` / `areas` 只统计网页，均含 `snap` / `refresh` / `cnt` 并按 `cnt` 降序；
+  其中 `campuses` / `areas` 只统计网页刷新，均含 `cnt` 并按 `cnt` 降序；
   `sources` 为当日网页与 my_chu 各自的合计，`mychuStat` 为 my_chu 的
-  `{ snap, refresh, cnt }` 单列统计；`days` 与 `trend` 覆盖近 30 天，
-  `cache-control: no-store`。
+  `{ refresh, cnt }` 单列统计；历史 `snap` 行读取时一并忽略。
+  `days` 与 `trend` 覆盖近 30 天，`cache-control: no-store`。

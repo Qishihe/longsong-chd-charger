@@ -455,7 +455,9 @@
    改了 index.html，按发布红线单独再换一次壳。 */
 /* v311 → v312（2026-12-29 v3.53 续）：my_chu 从「全部」行拆出，后台单列展示；
    改了 index.html，按发布红线单独再换一次壳。 */
-const CACHE = 'campus-pile-v312';
+/* v312 → v313（2026-12-29 v3.53 续）：统计收窄为只记主动刷新、去掉首屏与网页列；
+   改了 index.html，按发布红线单独再换一次壳。 */
+const CACHE = 'campus-pile-v313';
 /* v256 → v257（2026-11-22 v3.36）：缓存高德 SDK 主脚本，回访秒出。
  * 实测：webapi.amap.com/maps?v=2.0 这个 284KB 的脚本**没有任何 HTTP 缓存头**
  * （无 Cache-Control / ETag / Expires），所以每次刷新/新开标签都 fromDisk=N 重下，

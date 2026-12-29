@@ -7052,15 +7052,15 @@ function seedFirstPaint() {
   }
 }
 
-/* v3.53 查询热度埋点：首屏快照送达 / 用户主动刷新各记一次「查询动作」，
+/* v3.53.2 查询热度埋点：只记用户主动刷新（含切地址、强制刷新），首屏不计；
  * 只带当前位置中文全名（服务端 QSTAT_AREAS 白名单校验），失败静默，绝不阻断查桩。 */
-function qstatLog(kind) {
+function qstatLog() {
   try {
     const loc = normKey(getFilter()) || CAMPUS_PREFIX[getCampus()] || '全部';
     fetch('/api/query-log', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ loc, kind }),
+      body: JSON.stringify({ loc, kind: 'refresh' }),
       keepalive: true,
     }).catch(() => {});
   } catch (e) {}
@@ -7124,7 +7124,6 @@ async function paintSnapFirst() {
     render(devices, results);
     if (amapActive && window.CHD_AMAP) window.CHD_AMAP.setPiles(amapDevices(), { keepCamera: true });
     snapMeta = { at: newestAt, oldestAgeMs, count: matched, degraded: !data.ok };
-    qstatLog('snap');
     return true;
   } catch (e) {
     console.warn('[snap] 首屏快照读取失败，回退本地缓存/实时', e);
@@ -9468,7 +9467,7 @@ async function refresh({ force = false, retried = false, only = null, autoRetry 
     return;
   }
   /* v3.53：只记用户主动发起的刷新（手点 / 切地址），自动补查不计，避免翻几倍。 */
-  if (!autoRetry && !retried) qstatLog('refresh');
+  if (!autoRetry && !retried) qstatLog();
 
   /* 🔴 第一步：手动刷新先算「这一轮该查谁」（2026-10-30 v2.58）。
      有「平台没响应」的桩、或有过期记录时，**只补这几台**，其余刚查过的原样不动。
@@ -16641,17 +16640,17 @@ SET_ENTRIES.forEach((e) => {
     const srcs = d.sources || [];
     const webCnt = (srcs.find((s) => s.src === 'web') || {}).cnt || 0;
     const mychuCnt = (srcs.find((s) => s.src === 'mychu') || {}).cnt || 0;
-    qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次查询（网页 ' + webCnt + ' / my_chu ' + mychuCnt + '）');
-    qText('qstat-note', '口径：网页「首屏」= 打开网站自动拉快照，「刷新」= 主动刷新或切地址，按校区/位置归档；my_chu 按 Dart 客户端识别，同设备每分钟每动作最多记 1 次，不分区单列；不含后台自动采集。');
-    const campusCols = [{ k: 'name', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
-    const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }];
-    $('qstat-campus').innerHTML = qTable(cs, campusCols, '这一天还没有查询记录。');
-    $('qstat-areas').innerHTML = qTable(d.areas || [], areaCols, '这一天还没有查询记录。');
-    const ms = d.mychuStat || { snap: 0, refresh: 0, cnt: 0 };
+    qText('qstat-summary', d.day + ' 共 ' + d.total + ' 次刷新查询（网页 ' + webCnt + ' / my_chu ' + mychuCnt + '）');
+    qText('qstat-note', '口径：只统计主动刷新（点刷新 / 切地址 / 强制刷新），不含首屏快照、后台自动采集与自动补查；my_chu 按 Dart 客户端识别，同设备每分钟最多记 1 次，不分区单列。');
+    const campusCols = [{ k: 'name', t: '校区' }, { k: 'cnt', t: '刷新次数' }];
+    const areaCols = [{ k: 'name', t: '位置' }, { k: 'campusName', t: '校区' }, { k: 'cnt', t: '刷新次数' }];
+    $('qstat-campus').innerHTML = qTable(cs, campusCols, '这一天还没有刷新记录。');
+    $('qstat-areas').innerHTML = qTable(d.areas || [], areaCols, '这一天还没有刷新记录。');
+    const ms = d.mychuStat || { cnt: 0 };
     $('qstat-mychu').innerHTML = qTable(
-      [{ name: 'my_chu', snap: ms.snap || 0, refresh: ms.refresh || 0, cnt: ms.cnt || 0 }],
-      [{ k: 'name', t: '客户端' }, { k: 'snap', t: '首屏' }, { k: 'refresh', t: '刷新' }, { k: 'cnt', t: '合计' }],
-      '这一天没有 my_chu 查询记录。',
+      [{ name: 'my_chu', cnt: ms.cnt || 0 }],
+      [{ k: 'name', t: '客户端' }, { k: 'cnt', t: '刷新次数' }],
+      '这一天没有 my_chu 刷新记录。',
     );
     const tr = d.trend || [];
     qText('qstat-trend', tr.length

@@ -586,8 +586,17 @@ def main():
             and "set-qstat-btn" in ix_code[ix_code.find("plateSyncAdminRow"):],
             "管理员后台工具区含「查询数据统计」，写口令闸门 + 校区/位置两级表格")
     c.check("/api/query-log" in read("API.md", KIT / "docs")
-            and "/api/admin/query-stats" in read("API.md", KIT / "docs"),
-            "docs/API.md 已记录查询统计契约")
+            and "/api/admin/query-stats" in read("API.md", KIT / "docs")
+            and "qstat_mychu_day" in read("API.md", KIT / "docs"),
+            "docs/API.md 已记录查询统计与 my_chu 来源契约")
+    c.check("CREATE TABLE IF NOT EXISTS qstat_mychu_day" in worker
+            and "CREATE TABLE IF NOT EXISTS qstat_mychu_dedup" in worker
+            and "qstatMychuHit(request, env" in worker
+            and "ctx.waitUntil(qstatMychuHit" in worker
+            and "MYCHU_UA_RE" in worker
+            and "sources: [" in worker
+            and "k: 'mychu', t: 'my_chu'" in ix_code,
+            "my_chu 经 Dart UA 服务端识别并按分钟去重，后台按网页/my_chu 来源分列")
 
     # ---------- 7. gzip：发布方式必须是 python + serve_gzip.py ----------
     # 平台对 language:static 默认跑 python -m http.server，不压缩，发布接口也没有压缩开关。

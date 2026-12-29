@@ -1145,6 +1145,15 @@ const PLATE_DDL = [
     + 'day TEXT NOT NULL, campus TEXT NOT NULL, area TEXT NOT NULL,'
     + ' kind TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,'
     + ' PRIMARY KEY(day, campus, area, kind))',
+  /* v3.53.1：my_chu 服务端识别统计（按 Dart UA 记「全部」并区分来源）。
+     去重桶只存分钟号 + IP 哈希 + 动作，不存明文 IP 或任何请求明细。 */
+  'CREATE TABLE IF NOT EXISTS qstat_mychu_day('
+    + 'day TEXT NOT NULL, campus TEXT NOT NULL, area TEXT NOT NULL,'
+    + ' kind TEXT NOT NULL, cnt INTEGER NOT NULL DEFAULT 0,'
+    + ' PRIMARY KEY(day, campus, area, kind))',
+  'CREATE TABLE IF NOT EXISTS qstat_mychu_dedup('
+    + 'bucket INTEGER NOT NULL, iph TEXT NOT NULL, kind TEXT NOT NULL,'
+    + ' PRIMARY KEY(bucket, iph, kind))',
 ];
 let plateSchemaReady = false;
 
@@ -1240,6 +1249,45 @@ async function queryLogWrite(request, url, env) {
   }
 }
 
+/* my_chu 零客户端改动统计：Flutter 的 package:http 默认 UA 是 Dart/x (dart:io)，
+ * 与浏览器 Mozilla/5.0 不重叠。服务端只拿到 /api/snap?area=all 与 /api/pile 的 ids，
+ * 没有「设备号 → 分区」映射，所以统一记到「全部」，在后台用来源列与网页区分。 */
+const MYCHU_UA_RE = /Dart\/[\d.]+ \(dart:io\)|my_chu/i;
+/** IP 哈希（FNV-1a 32 位）：去重桶不落明文 IP。 */
+function qstatIph(request) {
+  const s = clientIp(request) || '';
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+/** 同 IP 同动作每分钟最多记 1 次，避免 my_chu 一次刷新发多批 /api/pile 把数字放大。 */
+async function qstatMychuHit(request, env, kind) {
+  if (!env.PLATE_DB || !MYCHU_UA_RE.test(request.headers.get('user-agent') || '')) return;
+  const now = Date.now();
+  const bucket = Math.floor(now / 60000);
+  try {
+    await plateInit(env.PLATE_DB);
+    const ins = await env.PLATE_DB.prepare(
+      'INSERT OR IGNORE INTO qstat_mychu_dedup(bucket,iph,kind) VALUES(?,?,?)'
+    ).bind(bucket, qstatIph(request), kind).run();
+    if (!ins || !ins.meta || !ins.meta.changes) return;
+    await env.PLATE_DB.prepare(
+      'INSERT INTO qstat_mychu_day(day,campus,area,kind,cnt) VALUES(?,?,?,?,1)'
+      + ' ON CONFLICT(day,campus,area,kind) DO UPDATE SET cnt=cnt+1'
+    ).bind(qstatDay(now), 'all', '全部', kind).run();
+    /* 概率清理 5 分钟前的桶，表恒小；写失败不影响计数。 */
+    if (Math.random() < 0.02) {
+      await env.PLATE_DB.prepare('DELETE FROM qstat_mychu_dedup WHERE bucket < ?')
+        .bind(bucket - 5).run().catch(() => {});
+    }
+  } catch (e) {
+    console.error('[qstat-mychu] 写入失败', e);
+  }
+}
+
 /** GET /api/admin/query-stats?day=YYYY-MM-DD：管理员按天看各校区/位置查询次数。 */
 async function queryStatsRead(request, url, env) {
   const guard = await noticeAdminOk(request, env);
@@ -1251,38 +1299,50 @@ async function queryStatsRead(request, url, env) {
   try {
     await plateInit(env.PLATE_DB);
     const rs = await env.PLATE_DB.prepare(
-      'SELECT day,campus,area,kind,cnt FROM qstat_day WHERE day >= ? ORDER BY day DESC'
-    ).bind(since).all();
+      'SELECT day,campus,area,kind,cnt,\'web\' AS src FROM qstat_day WHERE day >= ?'
+      + ' UNION ALL'
+      + ' SELECT day,campus,area,kind,cnt,\'mychu\' AS src FROM qstat_mychu_day WHERE day >= ?'
+      + ' ORDER BY day DESC'
+    ).bind(since, since).all();
     const rows = (rs && rs.results) || [];
     const daySet = new Set();
     const trendMap = new Map();
     const areaMap = new Map();
     const campusMap = new Map();
+    const srcMap = { web: 0, mychu: 0 };
     let total = 0;
     for (const r of rows) {
       const cnt = Number(r.cnt || 0);
+      const src = r.src === 'mychu' ? 'mychu' : 'web';
       daySet.add(r.day);
       trendMap.set(r.day, (trendMap.get(r.day) || 0) + cnt);
       if (r.day !== day) continue;
       total += cnt;
+      srcMap[src] += cnt;
       const meta = QSTAT_BY_KEY[r.area];
       const name = meta ? meta.name : (r.area === '全部' ? '全部' : r.area + '全校区');
       const a = areaMap.get(r.area) || {
         area: r.area, campus: r.campus, campusName: r.campus,
-        name, cnt: 0, snap: 0, refresh: 0,
+        name, cnt: 0, snap: 0, refresh: 0, web: 0, mychu: 0,
       };
       a.cnt += cnt;
+      a[src] += cnt;
       if (r.kind === 'snap' || r.kind === 'refresh') a[r.kind] += cnt;
       areaMap.set(r.area, a);
       const c = campusMap.get(r.campus) || {
-        campus: r.campus, name: r.campus, cnt: 0, snap: 0, refresh: 0,
+        campus: r.campus, name: r.campus, cnt: 0, snap: 0, refresh: 0, web: 0, mychu: 0,
       };
       c.cnt += cnt;
+      c[src] += cnt;
       if (r.kind === 'snap' || r.kind === 'refresh') c[r.kind] += cnt;
       campusMap.set(r.campus, c);
     }
     const resp = json({
       ok: true, day, total,
+      sources: [
+        { src: 'web', name: '网页', cnt: srcMap.web },
+        { src: 'mychu', name: 'my_chu', cnt: srcMap.mychu },
+      ],
       campuses: [...campusMap.values()].sort((a, b) => b.cnt - a.cnt),
       areas: [...areaMap.values()].sort((a, b) => b.cnt - a.cnt),
       days: [...daySet].sort().reverse(),
@@ -2074,9 +2134,14 @@ async function noticeDelete(request, env, url) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/\/+$/, '') || '/';
+
+    /* my_chu 零改动统计：仅 Dart UA 命中，waitUntil 不阻塞查桩、写失败静默。 */
+    if (ctx && ctx.waitUntil && (path === '/api/snap' || path === '/api/pile')) {
+      ctx.waitUntil(qstatMychuHit(request, env, path === '/api/snap' ? 'snap' : 'refresh'));
+    }
 
     if (RETIRED.has(path) || RETIRED_PREFIX.some((p) => path.startsWith(p))) {
       return new Response('410 Gone —— 这个页面已经下线，请回到首页。', {
